@@ -3,11 +3,19 @@ import { resendFailure } from "./resend-diagnostics";
 import { createHash } from "node:crypto";
 import { integrationValue } from "./platform-settings";
 export async function mailReady() {
-  const [key, from] = await Promise.all([
-    integrationValue("RESEND_API_KEY"),
-    integrationValue("AUTH_EMAIL_FROM"),
-  ]);
-  return Boolean(key.trim() && from.trim());
+  try {
+    const [key, from] = await Promise.all([
+      integrationValue("RESEND_API_KEY"),
+      integrationValue("AUTH_EMAIL_FROM"),
+    ]);
+    return Boolean(key.trim() && from.trim());
+  } catch {
+    // The vault cannot be read (for example before migrations in a fresh
+    // database). Fall back to the environment so readiness never throws.
+    return Boolean(
+      process.env.RESEND_API_KEY?.trim() && process.env.AUTH_EMAIL_FROM?.trim(),
+    );
+  }
 }
 export async function sendAccountMail(
   email: string,
@@ -41,14 +49,15 @@ export async function sendAccountMail(
     body: JSON.stringify({ from: from.trim(), to: email, subject, text, html: transactionalEmail(subject, text) }),
     signal: AbortSignal.timeout(15000),
   });
-  if (!response.ok)
-    throw resendFailure(
-      response.status,
-      await response.json().catch(() => ({})),
-    );
+  const result = await response.json().catch(() => ({}) as Record<string, unknown>);
+  if (!response.ok) throw resendFailure(response.status, result);
+  // Only report success after the provider returns a message id. A bare HTTP
+  // 200 is not proof that Resend accepted the message.
+  if (typeof (result as { id?: unknown }).id !== "string")
+    throw Error("Email delivery could not be confirmed.");
   if(process.env.BILLING_VALIDATED === "true"){
-    const result=await response.json();if(typeof result.id!=="string")throw Error("Email delivery could not be confirmed.");
-    const {getPool}=await import("./db"),db=await getPool().connect();try{await db.query("begin");const {acceptEmail}=await import("./email-usage");await acceptEmail(db,"account:"+id,result.id);await db.query("commit");}catch(e){await db.query("rollback");throw e;}finally{db.release();}
+    const messageId=(result as {id:string}).id;
+    const {getPool}=await import("./db"),db=await getPool().connect();try{await db.query("begin");const {acceptEmail}=await import("./email-usage");await acceptEmail(db,"account:"+id,messageId);await db.query("commit");}catch(e){await db.query("rollback");throw e;}finally{db.release();}
   }
 }
 

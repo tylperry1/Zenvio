@@ -2730,7 +2730,8 @@ html[data-theme="dark"] :is(.mkc-qr-img, .sc-qr) .logo:not(.logo-light) img[src$
     padding: 28px 20px;
   }
   .auth-layout-register .auth-main {
-    padding: 64px 16px 40px;
+    /* Extra bottom clearance keeps the last field clear of fixed chrome. */
+    padding: 64px 16px 112px;
   }
   .auth-layout-invite {
     display: block;
@@ -2743,10 +2744,20 @@ html[data-theme="dark"] :is(.mkc-qr-img, .sc-qr) .logo:not(.logo-light) img[src$
     font-size: 32px;
   }
   .auth-invite-banner {
-    grid-template-columns: auto 1fr;
+    /* One column on phones: the title and note stay on one line each
+       instead of being squeezed beside the mark and code chip. */
+    grid-template-columns: 1fr;
+    gap: 10px;
+    padding: 14px;
+  }
+  .auth-invite-mark {
+    display: none;
+  }
+  .auth-invite-banner strong {
+    font-size: 14px;
   }
   .auth-invite-code {
-    grid-column: 1 / -1;
+    grid-column: auto;
     justify-items: start;
   }
   .booking-header {

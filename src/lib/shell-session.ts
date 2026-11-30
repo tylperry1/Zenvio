@@ -47,7 +47,7 @@ async function membership(user: string) {
 export async function shellSession() {
   if (!configured()) return noAccess;
   try {
-    const current = await getAuth().api.getSession({ headers: await headers() });
+    const current = await (await getAuth()).api.getSession({ headers: await headers() });
     if (!current) return noAccess;
     const pool = getPool();
     const [role, profile, controls, team] = await Promise.all([

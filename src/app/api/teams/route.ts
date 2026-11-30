@@ -137,7 +137,7 @@ async function prepareInvitation(req: NextRequest, v: Record<string, unknown>) {
   const pool = getPool();
   const invite = await pendingInvite(pool, hash);
   const existing = (await pool.query('SELECT id FROM public."user" WHERE email=$1', [invite.email])).rows[0];
-  const auth = getAuth();
+  const auth = await getAuth();
   if (v.action === "inspect-invite") {
     const current = await auth.api.getSession({ headers: req.headers });
     const mode = current?.user.email.toLowerCase() === invite.email ? "accept" : existing ? "sign-in" : "register";

@@ -6,7 +6,7 @@ import { configured } from "./server";
 export async function themeSessionActive() {
   if (!configured()) return false;
   try {
-    const current = await getAuth().api.getSession({ headers: await headers() });
+    const current = await (await getAuth()).api.getSession({ headers: await headers() });
     return Boolean(current?.user);
   } catch {
     return false;

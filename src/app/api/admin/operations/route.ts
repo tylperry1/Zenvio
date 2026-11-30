@@ -178,11 +178,18 @@ export async function POST(request: NextRequest) {
         !Object.hasOwn(integrationFields, input.key)
       )
         throw new ApiError("Unknown integration.");
+      const savedKey = input.key as IntegrationKey;
       await saveIntegration(
-        input.key as IntegrationKey,
+        savedKey,
         string(input.value, "value", 4096, 1),
         token,
       );
+      // Verification enforcement and delivery both read readiness at auth
+      // instance creation, so a newly saved sender must take effect at once.
+      if (savedKey === "RESEND_API_KEY" || savedKey === "AUTH_EMAIL_FROM") {
+        const { resetAuth } = await import("@/lib/auth");
+        resetAuth();
+      }
     } else throw new ApiError("Unknown action.");
     return Response.json({ ok: true });
   } catch (e) {

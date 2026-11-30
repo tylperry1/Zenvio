@@ -10,8 +10,8 @@ export async function POST(request: NextRequest) {
     try {
         sameOrigin(request);
         configuration();
-        const input = await body(request), auth = getAuth();
-        if (["sign-up", "sign-in", "recover"].includes(String(input.action)) && !await allowAuthAttempt(String(input.action), email(input.email)))
+        const input = await body(request), auth = await getAuth();
+        if (["sign-up", "sign-in", "recover", "verify-resend"].includes(String(input.action)) && !await allowAuthAttempt(String(input.action), email(input.email)))
             throw new ApiError("Too many attempts. Please wait a minute and try again.", 429);
         const common = { headers: request.headers, asResponse: true as const };
         let response: Response;
@@ -25,13 +25,37 @@ export async function POST(request: NextRequest) {
         else if (input.action === "reset") {
             response = await auth.api.resetPassword({ ...common, body: { newPassword: password(input.password), token: string(input.token, "reset token", 8192) } });
         }
+        else if (input.action === "verify-resend") {
+            // Anti-enumeration: the same answer whether or not the address exists.
+            if (!await mailReady())
+                throw new ApiError("We can’t send verification email right now. Please contact support.", 503);
+            const address = email(input.email);
+            try {
+                await auth.api.sendVerificationEmail({ headers: request.headers, body: { email: address, callbackURL: `${request.nextUrl.origin}/app` } });
+            }
+            catch {
+                // Already-verified, unknown or provider-rejected addresses all
+                // get the same response. The owner-visible provider log still
+                // records real delivery failures.
+            }
+            return Response.json({ message: "If that account still needs verification, a new link is on its way.", needsVerification: true }, { headers: { "Cache-Control": "no-store" } });
+        }
         else if (input.action === "sign-up" || input.action === "sign-in") {
             const address = email(input.email);
             if (input.action === "sign-up") {
                 const controls=await launchControls();if(!publicRegistrationOpen(controls))throw new ApiError("New public signups aren’t open right now. Existing members can still sign in; invited users should use their invitation link.",403);
                 if (address === (process.env.MASTER_ADMIN_EMAIL || "").trim().toLowerCase())
                     throw new ApiError("Use your private owner setup link to create this account.", 403);
-                response = await auth.api.signUpEmail({ ...common, body: { email: address, password: password(input.password), name: string(input.name, "name", 100, 2) } });
+                // Verification is required whenever email delivery is ready, so a
+                // new account must never be created without a way to verify it.
+                if (!await mailReady())
+                    throw new ApiError("We can’t send verification email right now, so new workspaces can’t be created yet. Please try again shortly or contact support.", 503);
+                try {
+                    response = await auth.api.signUpEmail({ ...common, body: { email: address, password: password(input.password), name: string(input.name, "name", 100, 2) } });
+                }
+                catch {
+                    throw new ApiError("We couldn’t finish setting up your account. Try again in a moment, or use “Resend verification email” if your account already exists.", 503);
+                }
             }
             else
                 response = await auth.api.signInEmail({ ...common, body: { email: address, password: password(input.password, 1) } });
@@ -45,6 +69,8 @@ export async function POST(request: NextRequest) {
         if (!response.ok) {
             // Never forward Better Auth / provider prose to the browser.
             const status = response.status;
+            if (data.code === "EMAIL_NOT_VERIFIED")
+                return Response.json({ error: "Verify your email before signing in. Open the link we emailed you, or request a new one below.", needsVerification: true }, { status, headers: resultHeaders });
             const error =
                 status === 401 || status === 403
                     ? "Email or password is incorrect."

@@ -16,7 +16,7 @@ export const hashToken = (t: string) => createHash("sha256").update(t).digest("h
 
 export async function currentUser() {
   configuration();
-  const s = await getAuth().api.getSession({ headers: await headers() });
+  const s = await (await getAuth()).api.getSession({ headers: await headers() });
   return s ? s.user : null;
 }
 

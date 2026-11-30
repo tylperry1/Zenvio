@@ -14,7 +14,7 @@ import { ThemeProvider } from "@/components/theme-control";
 async function currentAccess(): Promise<ConsoleAccess | null> {
   if (!configured()) return null;
   try {
-    const current = await getAuth().api.getSession({ headers: await headers() });
+    const current = await (await getAuth()).api.getSession({ headers: await headers() });
     if (!current) return null;
     const access = await adminAccess(current.user.id);
     return access

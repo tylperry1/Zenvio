@@ -566,7 +566,7 @@ html[data-theme="dark"] .marketing-v3 .mk-qr .logo:not(.logo-light) img[src$="ze
     linear-gradient(180deg,#fbfcff 0%,#ffffff 520px);
   color:var(--mk-ink);
 }
-.pricing-page main{width:min(1180px,calc(100% - 64px));max-width:none;margin-inline:auto;padding:64px 0 84px}
+.pricing-page main{width:min(1180px,calc(100% - 64px));max-width:none;margin-inline:auto;padding:64px 0 132px}
 .pricing-page .subscription-pricing-intro{max-width:820px;margin:0 0 40px;text-align:left}
 .pricing-page .subscription-pricing-intro .subscription-kicker{display:inline-flex;align-items:center;gap:10px;font-family:var(--mk-mono);font-size:11px;font-weight:500;letter-spacing:.14em;color:var(--mk-cobalt)}
 .pricing-page .subscription-pricing-intro .subscription-kicker::before{content:"";width:18px;height:1px;background:currentColor;opacity:.5}

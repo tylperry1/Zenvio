@@ -7,12 +7,12 @@ import { VisitorChatWidget } from "./visitor-support";
 // deliberately excluded so their clients never see Zenvio's support chat.
 const PUBLIC_PATHS = [
   /^\/$/,
-  /^\/pricing\/?$/,
+  // Pricing keeps its own "Talk with us" contact path; the fixed launcher
+  // otherwise rests on top of Enterprise plan details at every width.
   /^\/help\/?$/,
-  /^\/sign-in\/?$/,
-  /^\/sign-up\/?$/,
+  // Authentication pages deliberately have no floating chat: on phones the
+  // launcher covered the optional referral field and short auth screens.
   /^\/early-access\/?$/,
-  /^\/reset-password\/?$/,
   /^\/privacy\/?$/,
   /^\/terms\/?$/,
   /^\/demo(\/|$)/,

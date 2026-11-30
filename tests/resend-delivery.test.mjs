@@ -156,7 +156,7 @@ test("account delivery reports provider rejection and normalizes configured valu
     globalThis.fetch = old;
   }
 });
-test("signup verification checks the integration vault at send time without changing existing sign-in policy", async () => {
+test("verification enforcement and delivery share one vault-first readiness source", async () => {
   let config,
     sent = 0,
     ready = true;
@@ -176,19 +176,32 @@ test("signup verification checks the integration vault at send time without chan
       },
     },
   });
-  auth.getAuth();
+  await auth.getAuth();
+  // Readiness drives enforcement, not a process.env check of its own.
+  assert.equal(config.emailAndPassword.requireEmailVerification, true);
   assert.equal(config.emailVerification.sendOnSignUp, true);
+  assert.equal(config.emailVerification.expiresIn, 60 * 60 * 24);
   await config.emailVerification.sendVerificationEmail({
     user: { email: "fixture@example.com" },
     url: "https://example.com/verify",
   });
   assert.equal(sent, 1);
+  // Unready delivery must fail loudly; it may never look like a send.
   ready = false;
-  await config.emailVerification.sendVerificationEmail({
-    user: { email: "fixture@example.com" },
-    url: "https://example.com/verify",
-  });
+  await assert.rejects(
+    () =>
+      config.emailVerification.sendVerificationEmail({
+        user: { email: "fixture@example.com" },
+        url: "https://example.com/verify",
+      }),
+    /not configured/i,
+  );
   assert.equal(sent, 1);
+  // Saving credentials in Admin drops the cached instance so the next request
+  // derives enforcement from the new state.
+  auth.resetAuth();
+  await auth.getAuth();
+  assert.equal(config.emailAndPassword.requireEmailVerification, false);
 });
 
 test("the production probe cannot report verification when credentials are rejected or diagnostics unavailable", () => {

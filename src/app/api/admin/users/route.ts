@@ -168,12 +168,12 @@ export async function POST(request: NextRequest) {
       if (
         input.action === "edit" &&
         email(input.email) !== account.email &&
-        mailConfigured()
+        (await mailConfigured())
       ) {
         const address = email(input.email);
         after(async () => {
           try {
-            await getAuth().api.sendVerificationEmail({
+            await (await getAuth()).api.sendVerificationEmail({
               body: { email: address, callbackURL: "/app" },
             });
           } catch {
