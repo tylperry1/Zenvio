@@ -41,13 +41,13 @@ Appointment payments are separate from SaaS subscriptions and marketplace purcha
 
 ## Subscriptions and entitlements
 
-Approved October 28: Free 1 type/1 Google account/5 envelopes monthly/0 workflows; Pro 10/5/25/5; Business 50/5/100/20; Teams 100 types per workspace/5 Google accounts per host/100 envelopes per paid host monthly/25 workflows per workspace, minimum three hosts. Prices remain Free $0, Pro $5/month or $48/year, Business $12/month or $120/year, Teams $9/host/month or $84/host/year.
+Approved October 28 (envelope figures superseded by the canonical catalog: Free 0, Starter 5, Professional 20, Team 50 pooled): Free 1 type/1 Google account/0 included envelopes/0 workflows; Pro 10/5/20/5; Business 50/5/50/20; Teams 100 types per workspace/5 Google accounts per host/50-envelope pooled workspace allowance/25 workflows per workspace, minimum three hosts. Prices remain Free $0, Pro $5/month or $48/year, Business $12/month or $120/year, Teams $9/host/month or $84/host/year.
 
 1. Create USD recurring Stripe prices for the six paid plan/period combinations. Annual amounts are totals per year, not monthly equivalents.
 2. Map existing price IDs in master admin Plans & entitlements. Checkout verifies active price, amount, currency and recurring period against site pricing. Never edit existing subscriber prices to migrate their rate silently.
 3. Verify STRIPE_WEBHOOK_SECRET for the existing SaaS webhook, using signed events. Keep BILLING_CHECKOUT_ENABLED false until the subscription tests, team-seat reconciliation and organization budget review pass.
 4. Use audited, expiring admin overrides only for an explicit support reason. Existing over-limit records are retained; new allocations are blocked. Workflow execution pauses when enabled workflows exceed the current plan allowance.
-5. Teams members inherit the billing workspace plan while their membership and its owner’s subscription remain active. Every host has a 100-envelope monthly allowance; the billing workspace also enforces 100 envelopes per paid seat across its members, including retained documents from removed members during the current month. Enabled workflows share a 25-rule budget across active members. Workspaces owned by one billing owner share that seat/resource pool; membership does not grant the right to create a new billing workspace. Paid enrollment remains gated until provider configuration and test-mode billing verification pass.
+5. Teams members inherit the billing workspace plan while their membership and its owner’s subscription remain active. Envelopes are one pooled workspace allowance (50 on Team); additional seats do not multiply it, and retained documents from removed members count against the current month. Enabled workflows share a 25-rule budget across active members. Workspaces owned by one billing owner share that seat/resource pool; membership does not grant the right to create a new billing workspace. Paid enrollment remains gated until provider configuration and test-mode billing verification pass.
 
 ## Team permission matrix
 

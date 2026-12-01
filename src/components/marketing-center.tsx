@@ -34,6 +34,8 @@ type Reviews = {
   requests: { sent: number; completed: number; open: number };
   mail: boolean;
   hiddenReasons: Record<string, string>;
+  /** Server-resolved plan access; absent on older responses. */
+  feature?: { reviews: boolean };
 };
 
 const presets = [
@@ -436,6 +438,19 @@ function ReviewsTab() {
             <div className="mkc-pad">
               <Skeleton height={140} />
             </div>
+          ) : data.feature?.reviews === false ? (
+            <EmptyState
+              icon="spark"
+              title="Reviews are a Professional feature"
+              action={
+                <Link className="ds-btn primary sm" href="/app/billing">
+                  Compare plans
+                </Link>
+              }
+            >
+              Verified review requests, public replies and rating breakdowns are included with
+              Professional. Your existing reviews stay visible.
+            </EmptyState>
           ) : data.eligible.length ? (
             <ul className="mkc-ask">
               {data.eligible.map((b) => (

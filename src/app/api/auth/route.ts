@@ -1,5 +1,6 @@
 import { launchControls, publicRegistrationOpen } from "@/lib/launch-controls";
 import { mailReady } from "@/lib/mail";
+import { fixtureMailStub } from "@/lib/fixture-mode";
 import { NextRequest } from "next/server";
 import { allowAuthAttempt } from "@/lib/auth-rate-limit";
 import { adminAccess } from "@/lib/admin";
@@ -48,7 +49,8 @@ export async function POST(request: NextRequest) {
                     throw new ApiError("Use your private owner setup link to create this account.", 403);
                 // Verification is required whenever email delivery is ready, so a
                 // new account must never be created without a way to verify it.
-                if (!await mailReady())
+                // Isolated loopback fixtures explicitly opt out of provider mail.
+                if (!await mailReady() && !fixtureMailStub())
                     throw new ApiError("We can’t send verification email right now, so new workspaces can’t be created yet. Please try again shortly or contact support.", 503);
                 try {
                     response = await auth.api.signUpEmail({ ...common, body: { email: address, password: password(input.password), name: string(input.name, "name", 100, 2) } });

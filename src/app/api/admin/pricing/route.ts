@@ -3,6 +3,13 @@ import { adminSession } from "@/lib/admin";
 import { billingReadiness } from "@/lib/billing-readiness";
 import { getPool } from "@/lib/db";
 import { billingSettings, billingEnvGates } from "@/lib/pricing-activation";
+import { stripeClient, stripeEnvironment } from "@/lib/billing";
+import { mailReady } from "@/lib/mail";
+import { sandboxAccepted } from "@/lib/launch-controls";
+import { stripeDeploymentEnvironment } from "@/lib/stripe-environment";
+import { selectWebhookEndpoint, webhookEndpointReport } from "@/lib/webhook-events.mjs";
+import { buildActivationChecklist, activationSummary } from "@/lib/activation-checklist";
+import { FEATURES, PENDING_PLAN_GATES } from "@/lib/feature-matrix.mjs";
 import {
   ADDONS,
   CATALOG_ID,
@@ -117,6 +124,62 @@ export async function GET() {
       0,
     );
 
+    // Read-only go-live evidence. Nothing here writes to Stripe, the database
+    // or the enrollment switch, and no credential value is ever returned.
+    const [mail, sandbox, migrationResult] = await Promise.all([
+      mailReady().catch(() => false),
+      sandboxAccepted().catch(() => false),
+      db
+        .query("SELECT name, applied_at FROM private.schema_migrations ORDER BY name")
+        .catch(() => ({ rows: [] as { name: string; applied_at: string }[] })),
+    ]);
+    let webhookEndpoint: ReturnType<typeof webhookEndpointReport> | null = null;
+    if (readiness.connected) {
+      try {
+        const stripe = await stripeClient();
+        const endpoints = await stripe.webhookEndpoints.list({ limit: 100 });
+        webhookEndpoint = webhookEndpointReport(
+          selectWebhookEndpoint(endpoints.data),
+        );
+      } catch {
+        webhookEndpoint = null;
+      }
+    }
+    const appliedMigrations = migrationResult.rows as {
+      name: string;
+      applied_at: string;
+    }[];
+    const catalogMigration = "110_single_billing_catalog.sql";
+    const migrations = {
+      applied: appliedMigrations.length,
+      latest: appliedMigrations.at(-1)?.name ?? null,
+      catalogApplied: appliedMigrations.some(
+        (row) => row.name === catalogMigration,
+      ),
+    };
+    const activationItems = buildActivationChecklist({
+      environment: stripeDeploymentEnvironment(),
+      stripeKeyConfigured: readiness.connected,
+      stripeKeyMode: await stripeEnvironment().catch(() => "unknown" as const),
+      webhookSecretConfigured: readiness.webhookConfigured,
+      webhookEndpoint: webhookEndpoint
+        ? {
+            found: webhookEndpoint.found,
+            status: webhookEndpoint.status,
+            coverage: webhookEndpoint.coverage,
+          }
+        : null,
+      pricesMapped: readiness.pricesReady && missing.length === 0,
+      billingValidated: billingEnvGates().validated,
+      sandboxAccepted: sandbox,
+      enrollmentEnabled: settings.enrollmentEnabled,
+      migrations,
+      emailReady: mail,
+      featuresEnforced: FEATURES.length > 0,
+      checkoutEnabled: readiness.checkoutEnabled,
+      portalReady: readiness.connected,
+    });
+
     const webhookRow = webhook.rows[0] ?? {};
     return Response.json(
       {
@@ -143,6 +206,12 @@ export async function GET() {
           configured: !readiness.blockers.some((b) => /webhook/i.test(b)),
         },
         mappingStatus: { ready: missing.length === 0, missing },
+        webhookEndpoint,
+        activation: {
+          items: activationItems,
+          summary: activationSummary(activationItems),
+          pendingGates: PENDING_PLAN_GATES,
+        },
         readiness,
         enrollment: {
           enabled: settings.enrollmentEnabled,

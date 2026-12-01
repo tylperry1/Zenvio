@@ -34,6 +34,12 @@ export const customerMessages = {
       "This plan isn’t ready for enrollment yet. No payment has been taken.",
     noBillingAccount:
       "This account doesn’t have a billing profile yet, so payment details aren’t available.",
+    paymentPastDue:
+      "Your last payment didn’t go through. Your workspace stays available while the card is retried. Update your payment method to keep your plan active.",
+    paymentUnpaid:
+      "Your subscription is unpaid and paid features are paused. Update your payment method to restore access.",
+    paymentIncomplete:
+      "Your subscription is waiting for a payment to finish. Complete the payment to activate your plan.",
     invoicesUnavailable:
       "Invoices aren’t available to load right now. Try again later or contact support.",
   },

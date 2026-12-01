@@ -30,7 +30,8 @@ function load(file, overrides = {}) {
 test("auth configuration derives verification enforcement from mailReady()", () => {
   const auth = read("src/lib/auth.ts");
   // Enforcement is derived from mailReady(), never a second environment read.
-  assert.match(auth, /createAuth\(await mailReady\(\)\)/);
+  // The only exception is the loopback-guarded isolated fixture bypass.
+  assert.match(auth, /createAuth\(\(await mailReady\(\)\) && !fixtureAuthBypass\(\)\)/);
   assert.match(auth, /requireEmailVerification: emailVerificationRequired/);
   assert.doesNotMatch(auth, /process\.env\.RESEND_API_KEY/);
   assert.doesNotMatch(auth, /process\.env\.AUTH_EMAIL_FROM/);
@@ -45,7 +46,8 @@ test("auth configuration derives verification enforcement from mailReady()", () 
 
 test("public signup cannot create an account it cannot verify", () => {
   const route = read("src/app/api/auth/route.ts");
-  assert.match(route, /if \(!await mailReady\(\)\)/);
+  // Production fails closed; only the loopback-guarded fixture mode opts out.
+  assert.match(route, /if \(!await mailReady\(\) && !fixtureMailStub\(\)\)/);
   assert.match(route, /new workspaces can’t be created yet/);
   // Sign-in surfaces verification instead of pretending the password is wrong.
   assert.match(route, /data\.code === "EMAIL_NOT_VERIFIED"/);

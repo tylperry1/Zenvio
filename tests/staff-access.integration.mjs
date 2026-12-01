@@ -1,6 +1,7 @@
 // Disposable CI database/server only. No invitations, mail or production accounts.
 import assert from "node:assert/strict";
 import {Pool} from "pg";
+import {PLAN_ALLOWANCES} from "../src/lib/pricing-catalog.mjs";
 const connection=process.env.TEST_DATABASE_URL,origin=process.env.TEST_APP_URL;
 if(!connection||!origin||!["localhost","127.0.0.1"].includes(new URL(connection).hostname)||!["localhost","127.0.0.1"].includes(new URL(origin).hostname))throw Error("Isolated localhost fixtures required");
 const db=new Pool({connectionString:connection});
@@ -14,11 +15,10 @@ try {
   id=(await db.query('UPDATE public."user" SET "emailVerified"=true WHERE email=$1 RETURNING id',["qa-staff@example.com"])).rows[0].id;
   await db.query("INSERT INTO private.staff_members(user_id,title,permissions,invited_by) VALUES($1,'QA pricing fixture',ARRAY['pricing'],$2)",[id,owner.id]);
   const cookie=signup.cookie;
-  let r=await request("/api/admin/operations",cookie);assert.equal(r.status,200);assert.equal(r.data.access.role,"staff");assert.equal(r.data.pricing.length,7);assert.deepEqual(r.data.users,[]);assert.deepEqual(r.data.subscriptions,[]);assert.deepEqual(r.data.integrations,[]);
+  let r=await request("/api/admin/operations",cookie);assert.equal(r.status,200);assert.equal(r.data.access.role,"staff");assert.deepEqual(r.data.users,[]);assert.deepEqual(r.data.subscriptions,[]);assert.deepEqual(r.data.integrations,[]);
   const catalog = await request("/api/admin/pricing", cookie);
   assert.equal(catalog.status, 200);
-  assert.equal(catalog.data.allowances.individual.envelopes, 10);
-  assert.equal(catalog.data.allowances.team.envelopes, 30);
+  assert.deepEqual(catalog.data.catalog.allowances, JSON.parse(JSON.stringify(PLAN_ALLOWANCES)));
   assert.equal((await request("/api/admin/economics",cookie)).status,403);
   await db.query(`
     insert into private.provider_usage_reservations
@@ -46,7 +46,7 @@ try {
   await db.query("UPDATE private.staff_members SET permissions=ARRAY['accounts'] WHERE user_id=$1",[id]);
   assert.equal((await request("/api/admin",cookie)).status,200);
   assert.equal((await request("/api/admin?view=audit",cookie)).status,403);
-  assert.equal((await request("/api/admin/operations",cookie,{action:"pricing",plans:r.data.pricing})).status,403);
+  assert.equal((await request("/api/admin/pricing",cookie,{action:"pricing",plans:[]})).status,403,"staff without the pricing permission cannot touch pricing");
   await db.query("UPDATE private.staff_members SET workspace_plan='team' WHERE user_id=$1",[id]);
   assert.equal((await request("/api/teams",cookie,{action:"create",name:"QA complimentary workspace",slug:"qa-complimentary-workspace"})).status,200,"complimentary employee Teams plan can create a workspace");
   assert.equal((await db.query("SELECT seats FROM private.team_entitlement_roots($1) WHERE owner_id=$1",[id])).rows[0].seats,3);

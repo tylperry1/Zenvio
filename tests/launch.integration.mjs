@@ -7,12 +7,16 @@ import ts from 'typescript';
 import fs from 'node:fs';
 import Module from 'node:module';
 import path from 'node:path';
+import {grantFixturePlan} from './support/fixtures.mjs';
 const origin=process.env.TEST_APP_URL||'http://localhost:3100',url=process.env.TEST_DATABASE_URL;
 if(!url||!['localhost','127.0.0.1'].includes(new URL(url).hostname)||!['localhost','127.0.0.1'].includes(new URL(origin).hostname))throw Error('Disposable localhost fixture required');
 const db=new Pool({connectionString:url});
 async function call(path,data,cookie){const r=await fetch(origin+path,{method:data?'POST':'GET',headers:{Origin:origin,'Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},...(data?{body:JSON.stringify(data)}:{})});return {status:r.status,data:await r.json(),cookie:r.headers.getSetCookie().map(x=>x.split(';')[0]).join('; ')};}
 try{
- const suffix=Date.now(),a=await call('/api/auth',{action:'sign-up',name:'Launch A',email:`launch-a-${suffix}@example.com`,password:'Fixture-password-123456789!'}),b=await call('/api/auth',{action:'sign-up',name:'Launch B',email:`launch-b-${suffix}@example.com`,password:'Fixture-password-123456789!'});assert.equal(a.status,200);assert.equal(b.status,200);
+ const suffix=Date.now(),a=await call('/api/auth',{action:'sign-up',name:'Launch A',email:`launch-a-${suffix}@example.com`,password:'Fixture-password-123456789!'}),b=await call('/api/auth',{action:'sign-up',name:'Launch B',email:`launch-b-${suffix}@example.com`,password:'Fixture-password-123456789!'}); assert.equal(a.status,200);assert.equal(b.status,200);
+ // Growth tools are a Professional surface; entitlement stays server-enforced.
+ await grantFixturePlan(db,`launch-a-${suffix}@example.com`);
+ await grantFixturePlan(db,`launch-b-${suffix}@example.com`);
  const email=`launch-client-${suffix}@example.com`;
  assert.equal((await call('/api/workspace',{action:'contact',name:'Launch Client',email},a.cookie)).status,200);
  const contact=(await call('/api/clients?q='+encodeURIComponent(email),null,a.cookie)).data.contacts[0];assert.ok(contact);
@@ -181,7 +185,11 @@ try{
  const emailFilename=path.resolve('src/lib/email-usage.ts'),emailModule=new Module(emailFilename);
  emailModule.require=id=>id==='./subscription-usage'?usageModule.exports:id==='./server'?{ApiError:FixtureApiError}:id==='node:crypto'?{createHash}:{};
  emailModule._compile(ts.transpileModule(fs.readFileSync(emailFilename,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,emailFilename);
- const ec=await db.connect();try{await ec.query('begin');await usageModule.exports.reserveSubscriptionUnits(ec,owner,'emails',1500,'fixture-email-exhaustion-'+suffix);await ec.query('commit');}finally{ec.release();}
+ // Exhaust exactly the included email allowance from the catalog rather than a
+ // hard-coded number that drifts when plan limits change.
+ const emailIncluded=usage.meters.find(m=>m.meter==='emails').included;
+ assert.ok(emailIncluded>0);
+ const ec=await db.connect();try{await ec.query('begin');await usageModule.exports.reserveSubscriptionUnits(ec,owner,'emails',emailIncluded,'fixture-email-exhaustion-'+suffix);await ec.query('commit');}finally{ec.release();}
  const emailReserve=async(kind,ref)=>{const c=await db.connect();try{await c.query('begin');const value=await emailModule.exports.reserveEmail(c,{user:owner,reference:ref,kind,recipient:'quota-fixture@example.com'});await c.query('commit');return value;}catch(e){await c.query('rollback');throw e;}finally{c.release();}};
  await assert.rejects(emailReserve('customer_message','optional-'+suffix),e=>e.status===429);
  const protectedMail=await emailReserve('booking_confirmation','essential-'+suffix);assert.equal(protectedMail.protected,true);
@@ -191,14 +199,16 @@ try{
  const allowanceFilename=path.resolve('src/lib/allowance-display.ts'),allowanceModule=new Module(allowanceFilename);
  allowanceModule._compile(ts.transpileModule(fs.readFileSync(allowanceFilename,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,allowanceFilename);
  const envelopeFilename=path.resolve('src/lib/envelope-usage.ts'),envelopeModule=new Module(envelopeFilename);
- envelopeModule.require=id=>id==='./db'?{getPool:()=>db}:id==='./server'?{ApiError:FixtureApiError}:id==='./entitlement-policy'?{planLimits:catalog.PLAN_LIMITS,planLimitsFor:plan=>catalog.planLimits(plan)}:id==='./allowance-display'?allowanceModule.exports:id==='./billing-readiness'?{billingReadiness:async()=>({checkoutEnabled:false})}:id==='./billing'?{stripeClient:async()=>{throw Error('Live Stripe is forbidden in this fixture');}}:{};
+ envelopeModule.require=id=>id==='./db'?{getPool:()=>db}:id==='./server'?{ApiError:FixtureApiError}:id==='./entitlement-policy'?{planLimits:catalog.PLAN_LIMITS,planLimitsFor:plan=>catalog.planLimits(plan)}:id==='./pricing-catalog.mjs'?catalog:id==='./allowance-display'?allowanceModule.exports:id==='./billing-readiness'?{billingReadiness:async()=>({checkoutEnabled:false})}:id==='./billing'?{stripeClient:async()=>{throw Error('Live Stripe is forbidden in this fixture');}}:{};
  envelopeModule._compile(ts.transpileModule(fs.readFileSync(envelopeFilename,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,envelopeFilename);
  await db.query("insert into private.envelope_usage(source_id,source_kind,user_id,billing_owner) select gen_random_uuid(),'pdf',$1,$1 from generate_series(1,30)",[owner]);
  await db.query("insert into private.subscription_credit_entries(billing_owner,meter,quantity,reference,reason) values($1,'envelopes',1,$2,'Disposable prepaid envelope concurrency fixture')",[owner,'fixture-envelope-credit-'+suffix]);
  const sendPrepaid=async()=>{const c=await db.connect();try{await c.query('begin');await envelopeModule.exports.recordEnvelopeSend(c,owner,'pdf',randomUUID());await c.query('commit');}catch(e){await c.query('rollback');throw e;}finally{c.release();}};
  const envelopeRaces=await Promise.allSettled([sendPrepaid(),sendPrepaid()]);assert.equal(envelopeRaces.filter(r=>r.status==='fulfilled').length,1);assert.equal(envelopeRaces.find(r=>r.status==='rejected').reason.status,409);
  assert.equal((await envelopeModule.exports.envelopeBudget(owner)).purchasedRemaining,0);
- const foreign=await call('/api/billing',null,b.cookie);assert.equal(foreign.status,200);assert.equal(foreign.data.meteredUsage.enforced,false);
+ // b is an entitled fixture account, so metered usage applies to it; this only
+ // proves the request sees b's own billing state rather than a's.
+ const foreign=await call('/api/billing',null,b.cookie);assert.equal(foreign.status,200);assert.equal(foreign.data.meteredUsage.enforced,true);
  }
 
  console.log('Launch scheduling, classes, tenant isolation, package/membership settlement, gift redemption and refund-debt fixtures passed.');

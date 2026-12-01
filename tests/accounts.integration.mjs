@@ -1,6 +1,7 @@
 // Run only against an isolated local Postgres database and a running test server.
 import assert from 'node:assert/strict';
 import {Pool} from 'pg';
+import {SELLABLE_PLANS} from '../src/lib/pricing-catalog.mjs';
 const origin=process.env.TEST_APP_URL||'http://localhost:3000';
 const connection=process.env.TEST_DATABASE_URL;
 if(!connection || !['localhost','127.0.0.1'].includes(new URL(connection).hostname))throw new Error('An isolated local TEST_DATABASE_URL is required');
@@ -117,18 +118,20 @@ try {
  assert.equal((await request('/api/admin/operations')).status,401);
  assert.equal((await request('/api/admin/operations',{cookie:member.cookie})).status,403);
  const ops=await request('/api/admin/operations',{cookie:owner.cookie});assert.equal(ops.status,200,JSON.stringify(ops.data));
- assert.deepEqual(ops.data.pricing.map(p=>p.id),["free","pro","business","teams","individual","team","team_extra"]);assert.equal(ops.data.health.database.ok,true);
+ assert.equal(ops.data.health.database.ok,true);
+ // Pricing moved out of the operations payload; the canonical catalog is served
+ // by the dedicated admin pricing endpoint.
+ const pricing=await request('/api/admin/pricing',{cookie:owner.cookie});
+ assert.equal(pricing.status,200,JSON.stringify(pricing.data));
+ assert.deepEqual(pricing.data.catalog.plans.map(p=>p.id),SELLABLE_PLANS.map(p=>p.id));
  const credential='isolated-provider-secret-for-test';
  assert.equal((await request('/api/admin/operations',{method:'POST',cookie:owner.cookie,data:{action:'integration',key:'GOOGLE_CLIENT_SECRET',value:credential}})).status,200);
  const masked=await request('/api/admin/operations',{cookie:owner.cookie});assert(!JSON.stringify(masked.data).includes(credential));
  const encrypted=await db.query("SELECT ciphertext FROM private.integration_secrets WHERE key='GOOGLE_CLIENT_SECRET'");assert(!encrypted.rows[0].ciphertext.includes(credential));
  assert.equal((await request('/api/admin/operations',{method:'POST',cookie:owner.cookie,data:{action:'integration',key:'DATABASE_URL',value:'forbidden'}})).status,400);
- assert.equal((await request('/api/admin/operations',{method:'POST',cookie:owner.cookie,originHeader:'https://untrusted.example',data:{action:'pricing',plans:ops.data.pricing}})).status,403);
- const tampered=ops.data.pricing.map(p=>p.id==='individual'?{...p,monthly:1}:p);
- assert.equal((await request('/api/admin/operations',{method:'POST',cookie:owner.cookie,data:{action:'pricing',plans:tampered}})).status,409);
- const plans=ops.data.pricing.map(p=>p.id==='pro'?{...p,monthly:650}:p);
- assert.equal((await request('/api/admin/operations',{method:'POST',cookie:owner.cookie,data:{action:'pricing',plans}})).status,200);
- assert.equal((await request('/api/admin/operations',{cookie:owner.cookie})).data.pricing.find(p=>p.id==='pro').monthly,650);
+ // Prices are code-owned by the unified catalog: the legacy pricing mutation is
+ // rejected and no request can alter the public price list below.
+ assert.equal((await request('/api/admin/operations',{method:'POST',cookie:owner.cookie,data:{action:'pricing',plans:[]}})).status,400);
  const publicPrices=(await request('/api/pricing')).data;
  assert.equal('catalogVersion' in publicPrices,false);
  assert.deepEqual(publicPrices.plans.map(p=>[p.id,p.monthly]),[['free',0],['starter',999],['professional',1999],['business',3499],['enterprise',null]]);

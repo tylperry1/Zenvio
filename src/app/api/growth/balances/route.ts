@@ -2,10 +2,12 @@ import { NextRequest } from "next/server";
 import { getPool } from "@/lib/db";
 import { ApiError, body, failure, sameOrigin, session, string, uuid } from "@/lib/server";
 import { adjustBalance } from "@/lib/launch/balances";
+import { requireFeature } from "@/lib/entitlements";
 export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest) {
     try {
         const { token } = await session();
+        await requireFeature(token, "growthTools");
         const cursor = request.nextUrl.searchParams.get("before");
         if (cursor && !Number.isFinite(Date.parse(cursor)))
             throw new ApiError("Invalid page cursor.");
@@ -20,6 +22,7 @@ export async function POST(request: NextRequest) {
     try {
         sameOrigin(request);
         const { token } = await session(), input = await body(request);
+        await requireFeature(token, "growthTools");
         if (input.action === "create") {
             if (!["package", "gift_card", "loyalty"].includes(String(input.kind)))
                 throw new ApiError("Invalid balance type.");

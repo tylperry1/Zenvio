@@ -3,6 +3,8 @@ import { getPool } from "@/lib/db";
 import { mailReady } from "@/lib/mail";
 import { REVIEW_LINK_DAYS, hiddenReasons, newReviewToken, publicReviews, sendReviewRequestEmail } from "@/lib/marketing";
 import { ApiError, body, failure, sameOrigin, session, string, uuid } from "@/lib/server";
+import { requireFeature } from "@/lib/entitlements";
+import { featureAllowed } from "@/lib/feature-matrix.mjs";
 
 export const dynamic = "force-dynamic";
 
@@ -35,8 +37,10 @@ export async function GET() {
         [owner],
       ),
     ]);
+    const plan = (await db.query("SELECT private.effective_plan($1) plan", [owner]))
+      .rows[0]?.plan;
     return Response.json(
-      { summary: pub.summary, reviews: all.rows, eligible: eligible.rows, requests: requests.rows[0], mail: await mailReady(), hiddenReasons },
+      { summary: pub.summary, reviews: all.rows, eligible: eligible.rows, requests: requests.rows[0], mail: await mailReady(), hiddenReasons, feature: { reviews: featureAllowed(plan, "reviews") } },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
@@ -51,6 +55,9 @@ export async function POST(request: NextRequest) {
     const input = await body(request);
     const db = getPool();
     if (input.action === "request") {
+      // Verified review requests are a Professional surface; the gate resolves
+      // the caller's live subscription, team root, override or platform grant.
+      await requireFeature(owner, "reviews");
       const bookingId = uuid(input.bookingId);
       const booking = (
         await db.query(

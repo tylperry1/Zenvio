@@ -3,6 +3,7 @@ import { betterAuth } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
 import { getPool } from "./db";
 import { sendAccountMail, mailReady } from "./mail";
+import { fixtureAuthBypass, fixtureMailStub } from "./fixture-mode";
 
 /**
  * One authoritative readiness check.
@@ -61,6 +62,10 @@ function createAuth(emailVerificationRequired: boolean) {
       expiresIn: 60 * 60 * 24,
       autoSignInAfterVerification: false,
       sendVerificationEmail: async ({ user, url }) => {
+        // Isolated CI/localhost fixtures have no provider; they acknowledge the
+        // message locally. The loopback guard in fixture-mode prevents this in
+        // any real deployment.
+        if (fixtureMailStub()) return;
         // Never pretend a verification message went out. If the provider is
         // not ready this throws, and the signup request reports the failure
         // instead of leaving an unverified account able to sign in.
@@ -81,5 +86,6 @@ function createAuth(emailVerificationRequired: boolean) {
 }
 
 export function getAuth() {
-  return (auth ??= (async () => createAuth(await mailReady()))());
+  return (auth ??= (async () =>
+    createAuth((await mailReady()) && !fixtureAuthBypass()))());
 }

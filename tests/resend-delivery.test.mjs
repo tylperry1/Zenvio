@@ -175,6 +175,11 @@ test("verification enforcement and delivery share one vault-first readiness sour
         sent++;
       },
     },
+    // Production behavior: the loopback fixture guard is inactive here.
+    "./fixture-mode": {
+      fixtureAuthBypass: () => false,
+      fixtureMailStub: () => false,
+    },
   });
   await auth.getAuth();
   // Readiness drives enforcement, not a process.env check of its own.

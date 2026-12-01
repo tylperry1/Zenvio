@@ -2,6 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Badge, EmptyState, Kpi, Notice, Panel, formatDate, usd } from "./ds";
 import { Icon } from "./icons";
+import { REQUIRED_WEBHOOK_EVENTS } from "@/lib/webhook-events.mjs";
 
 type Mapping = { period: "monthly" | "annual"; priceId: string | null; productId: string | null; ready: boolean };
 type Plan = {
@@ -21,7 +22,43 @@ type Data = {
   renewals: { next_7: number; next_30: number; canceling: number };
   webhook: { total: number; last24h: number; failed24h: number; lastAt: string | null; configured: boolean };
   mappingStatus: { ready: boolean; missing: string[] };
-  readiness: { connected: boolean; pricesReady: boolean; checkoutEnabled: boolean; blockers: string[] };
+  webhookEndpoint: {
+    found: boolean;
+    id: string | null;
+    url: string | null;
+    status: string | null;
+    coverage: {
+      required: string[];
+      enabled: string[];
+      missing: string[];
+      extra: string[];
+      covered: boolean;
+    };
+  } | null;
+  activation: {
+    items: {
+      id: string;
+      label: string;
+      status: "ready" | "blocked" | "pending";
+      detail: string;
+      ownerAction?: string;
+    }[];
+    summary: {
+      ready: number;
+      blocked: number;
+      pending: number;
+      total: number;
+      complete: boolean;
+    };
+    pendingGates: { id: string; label: string; intendedPlan: string; surface: string }[];
+  };
+  readiness: {
+    connected: boolean;
+    pricesReady: boolean;
+    webhookConfigured?: boolean;
+    checkoutEnabled: boolean;
+    blockers: string[];
+  };
   enrollment: { enabled: boolean; validated: boolean };
 };
 
@@ -250,6 +287,95 @@ export function AdminPricing() {
           </dl>
         </Panel>
       </div>
+
+      <Panel
+        title="Stripe webhook events"
+        description="The existing /api/billing/webhook endpoint must subscribe to every event the processor handles. Missing events are never changed automatically."
+      >
+        <p className="ap-muted">
+          {data.webhookEndpoint?.found
+            ? `${data.webhookEndpoint.url} · ${data.webhookEndpoint.status ?? "unknown status"}`
+            : "The billing endpoint could not be read from the connected Stripe account."}
+        </p>
+        <div className="ds-table-wrap">
+          <table className="ds-table">
+            <thead>
+              <tr>
+                <th>Event</th>
+                <th>Endpoint</th>
+              </tr>
+            </thead>
+            <tbody>
+              {REQUIRED_WEBHOOK_EVENTS.map((type) => {
+                const enabled = Boolean(data.webhookEndpoint?.coverage.enabled.includes(type));
+                return (
+                  <tr key={type}>
+                    <td><code>{type}</code></td>
+                    <td>
+                      <Badge tone={enabled ? "success" : "warning"}>
+                        {enabled ? "Enabled" : "Missing"}
+                      </Badge>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {data.webhookEndpoint?.coverage.missing.length ? (
+          <p className="ap-muted">
+            Add these events to the existing endpoint: {data.webhookEndpoint.coverage.missing.join(", ")}.
+          </p>
+        ) : null}
+      </Panel>
+
+      <Panel
+        title="Production activation checklist"
+        description="Every item reads live configuration before paid enrollment opens. No credential value is displayed."
+      >
+        <p className="ap-muted">
+          {data.activation.summary.ready} of {data.activation.summary.total} ready ·{" "}
+          {data.activation.summary.blocked} blocked · {data.activation.summary.pending} unknown
+        </p>
+        <ul className="ap-gates">
+          {data.activation.items.map((item) => (
+            <li key={item.id} className={item.status === "ready" ? "ok" : ""}>
+              <span aria-hidden="true">
+                {item.status === "ready" ? <Icon name="check" size={13} /> : null}
+              </span>
+              <span>
+                {item.label}
+                {" — "}
+                <span className="ap-muted">{item.detail}</span>
+                {item.ownerAction ? (
+                  <span className="ap-muted"> {item.ownerAction}</span>
+                ) : null}
+              </span>
+              <Badge
+                tone={
+                  item.status === "ready"
+                    ? "success"
+                    : item.status === "pending"
+                      ? "info"
+                      : "warning"
+                }
+              >
+                {item.status === "ready"
+                  ? "Ready"
+                  : item.status === "pending"
+                    ? "Unknown"
+                    : "Blocked"}
+              </Badge>
+            </li>
+          ))}
+        </ul>
+        {data.activation.pendingGates.length > 0 && (
+          <p className="ap-muted">
+            Surfaces without a separate paid gate yet:{" "}
+            {data.activation.pendingGates.map((gate) => gate.label).join(", ")}.
+          </p>
+        )}
+      </Panel>
 
       <Panel title="Entitlement status" description="Limits and allowances are part of the same canonical catalog.">
         <div className="ds-table-wrap">

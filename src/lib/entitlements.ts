@@ -10,6 +10,8 @@ import {
   planLimitsFor,
   type Plan,
 } from "./entitlement-policy";
+import { featureAccess, featureAllowed, featureById } from "./feature-matrix.mjs";
+import { planDisplayName } from "./pricing-catalog.mjs";
 export {
   planLimits,
   planLimitsFor,
@@ -93,7 +95,8 @@ export async function entitlementUsage(
     seats,
     limits,
     usage: u,
-    paidEnrollmentEnabled: false,
+    // One matrix decides which plan includes each enforced product surface.
+    features: featureAccess(effective),
   };
 }
 export async function requireCapacity(
@@ -133,6 +136,30 @@ export async function requireCapacity(
       `Your ${state.plan} plan allows ${state.limits[key]} ${key}. Existing records are preserved. Review Plan & billing to upgrade or reduce active usage.`,
       409,
     );
+  return state;
+}
+
+/**
+ * Server-side feature gate for a plan-differentiated product surface.
+ *
+ * Resolves the caller's effective entitlement (subscription, team root,
+ * expiring override or platform grant) with the same resolver every other
+ * capacity and allowance check uses. A feature is granted only when the
+ * resolved plan includes it, so a client-side flag can never unlock it.
+ */
+export async function requireFeature(
+  user: string,
+  feature: string,
+  db: Pick<PoolClient, "query"> = getPool(),
+) {
+  const state = await entitlementUsage(user, db);
+  if (!featureAllowed(state.plan, feature)) {
+    const minimum = featureById(feature)?.minimumPlan || "starter";
+    throw new ApiError(
+      `This feature is included with the ${planDisplayName(minimum)} plan. Your workspace is on ${planDisplayName(state.plan)}. Review Plan & billing to upgrade.`,
+      403,
+    );
+  }
   return state;
 }
 

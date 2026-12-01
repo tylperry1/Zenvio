@@ -5,6 +5,7 @@ import { allowRequest } from "@/lib/booking-protection";
 import { requireAllowance } from "@/lib/assistant/limits";
 import { assistantContext, pageContext } from "@/lib/assistant/context";
 import { conversationTitle, runAssistantTurn, type AssistantEvent } from "@/lib/assistant/engine";
+import { requireFeature } from "@/lib/entitlements";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
@@ -13,6 +14,9 @@ export async function POST(request: NextRequest) {
   try {
     sameOrigin(request);
     const { user } = await session();
+    // The assistant is a Starter-and-above surface; the gate resolves the live
+    // subscription, team root, override or platform grant before any provider work.
+    await requireFeature(user.id, "aiAssistant");
     const input = await body(request);
     const text = string(input.message, "message", 4000);
     if (!(await allowRequest("assistant", user.id, 12, 60)))

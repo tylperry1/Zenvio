@@ -20,6 +20,7 @@ const REQUIRED = SELLABLE_PLANS.flatMap((plan) => [
 const unavailable = (reason: string) => ({
   connected: false,
   pricesReady: false,
+  webhookConfigured: false,
   checkoutEnabled: false,
   blockers: [reason],
 });
@@ -53,6 +54,7 @@ export async function billingReadiness() {
   return {
     connected: Boolean(key),
     pricesReady,
+    webhookConfigured: Boolean(webhook),
     checkoutEnabled: blockers.length === 0,
     blockers,
   };

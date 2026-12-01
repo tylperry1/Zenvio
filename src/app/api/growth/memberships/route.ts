@@ -2,9 +2,11 @@ import { NextRequest } from 'next/server';
 import { getPool } from '@/lib/db';
 import { stripeClient } from '@/lib/billing';
 import { ApiError, body, failure, sameOrigin, session, uuid } from '@/lib/server';
+import { requireFeature } from '@/lib/entitlements';
 export const dynamic = 'force-dynamic';
 export async function GET() { try {
     const { token } = await session();
+    await requireFeature(token, 'growthTools');
     const { rows } = await getPool().query('select m.order_id,m.status,m.current_period_end,m.cancel_at_period_end,o.contact_id,o.snapshot->>\'title\' title from private.growth_memberships m join private.growth_orders o on o.id=m.order_id where m.user_id=$1 order by m.updated_at desc limit 100', [token]);
     return Response.json({ memberships: rows }, { headers: { 'Cache-Control': 'no-store' } });
 }
@@ -14,6 +16,7 @@ catch (e) {
 export async function POST(request: NextRequest) { try {
     sameOrigin(request);
     const { token } = await session(), input = await body(request);
+    await requireFeature(token, 'growthTools');
     if (input.action !== 'cancel')
         throw new ApiError('Invalid membership operation.');
     const m = (await getPool().query('select m.*,o.stripe_account_id from private.growth_memberships m join private.growth_orders o on o.id=m.order_id where m.order_id=$1 and m.user_id=$2', [uuid(input.orderId), token])).rows[0];

@@ -383,6 +383,25 @@ export function Billing() {
                     </Notice>
                   )}
 
+                  {ownBillingActive &&
+                    ["past_due", "unpaid", "incomplete"].includes(sub.status) && (
+                      <Notice tone="warning">
+                        {sub.status === "past_due"
+                          ? customerMessages.billing.paymentPastDue
+                          : sub.status === "unpaid"
+                            ? customerMessages.billing.paymentUnpaid
+                            : customerMessages.billing.paymentIncomplete}{" "}
+                        <button
+                          type="button"
+                          className="ds-btn sm"
+                          disabled={busy || !data.connected || !sub.has_customer}
+                          onClick={() => void action("portal")}
+                        >
+                          Update payment method
+                        </button>
+                      </Notice>
+                    )}
+
                   <div className="billing-next-actions bp-actions">
                     <button type="button" className="ds-btn primary" onClick={() => setTab("plans")}>
                       Compare plans

@@ -3,6 +3,7 @@ import { getPool } from '@/lib/db';
 import { ApiError, body, failure, integer, sameOrigin, session, string, uuid } from '@/lib/server';
 import { allowRequest } from "@/lib/booking-protection";
 import { growthCheckoutReady } from '@/lib/launch/customer-commerce';
+import { requireFeature } from '@/lib/entitlements';
 export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) { try {
     const host = request.nextUrl.searchParams.get('host');
@@ -11,6 +12,7 @@ export async function GET(request: NextRequest) { try {
         return Response.json({ offers: rows, checkoutEnabled: await growthCheckoutReady() }, { headers: { 'Cache-Control': 'no-store' } });
     }
     const { token } = await session();
+    await requireFeature(token, "growthTools");
     const [offers, coupons, orders] = await Promise.all([getPool().query('select * from private.growth_offers where user_id=$1 order by created_at desc limit 100', [token]), getPool().query('select id,code,percent_off,maximum_uses,expires_at,active from private.growth_coupons where user_id=$1 order by created_at desc limit 100', [token]), getPool().query('select id,offer_id,state,amount_cents,paid_at,created_at from private.growth_orders where user_id=$1 order by created_at desc limit 100', [token])]);
     return Response.json({ offers: offers.rows, coupons: coupons.rows, orders: orders.rows, checkoutEnabled: await growthCheckoutReady() }, { headers: { 'Cache-Control': 'no-store' } });
 }
@@ -21,6 +23,7 @@ export async function POST(request: NextRequest) {
     try {
         sameOrigin(request);
         const { token } = await session(), input = await body(request);
+        await requireFeature(token, "growthTools");
         if (!await allowRequest('growth-offer-write',token,60,3600)) throw new ApiError('Offer update limit reached.',429);
         if(input.action==='coupon_status') {
             if(typeof input.active!=='boolean')throw new ApiError('Invalid coupon state.');

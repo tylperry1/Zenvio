@@ -6,6 +6,7 @@ import { ApiError, body, failure, sameOrigin, session, uuid } from "@/lib/server
 import { allowRequest } from "@/lib/booking-protection";
 import { assistantContext } from "@/lib/assistant/context";
 import { runApprovedAction } from "@/lib/assistant/tools";
+import { requireFeature } from "@/lib/entitlements";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
@@ -19,6 +20,9 @@ export async function POST(request: NextRequest) {
     const id = uuid(input.id);
     const decision = input.decision;
     if (decision !== "approve" && decision !== "reject") throw new ApiError("Choose approve or reject.");
+    // Rejecting is always allowed; running a prepared action needs the same
+    // plan that could have prepared it.
+    if (decision === "approve") await requireFeature(user.id, "aiAssistant");
     if (!(await allowRequest("assistant-action", user.id, 20, 60)))
       throw new ApiError("Too many requests. Please wait and try again.", 429);
     const pool = getPool();
