@@ -1,4 +1,4 @@
-> Historical upgrade notes: new subscriptions use the current [subscription packages](SUBSCRIPTION_PACKAGES.md). The current 20-per-seat allowance and owner-approved $1 overages supersede the draft-counting policy below; legacy subscription allowances remain preserved.
+> Historical upgrade notes: new subscriptions and every price/limit claim below follow the canonical catalog in [Pricing and billing](PRICING_AND_BILLING.md) and `src/lib/pricing-catalog.mjs`. The October policy block is kept only as history; legacy subscription allowances remain preserved.
 
 # Upgrade configuration and release gates
 
@@ -41,13 +41,15 @@ Appointment payments are separate from SaaS subscriptions and marketplace purcha
 
 ## Subscriptions and entitlements
 
-Approved October 28 (envelope figures superseded by the canonical catalog: Free 0, Starter 5, Professional 20, Team 50 pooled): Free 1 type/1 Google account/0 included envelopes/0 workflows; Pro 10/5/20/5; Business 50/5/50/20; Teams 100 types per workspace/5 Google accounts per host/50-envelope pooled workspace allowance/25 workflows per workspace, minimum three hosts. Prices remain Free $0, Pro $5/month or $48/year, Business $12/month or $120/year, Teams $9/host/month or $84/host/year.
+> **Historical policy — superseded 2026-11-24.** Current commercial terms come from [Pricing and billing](PRICING_AND_BILLING.md) / `src/lib/pricing-catalog.mjs`: Free $0; Starter $9.99 monthly or $95.88 yearly; Professional $19.99 or $191.88; Team (`business`) $34.99 or $335.88 with 3 included seats and additional seats at $5.00 or $48.00; Enterprise is a custom contract with no checkout. Envelope pools: Free 0, Starter 5, Professional 20, Team 50 pooled per workspace; extra seats never multiply allowances.
+>
+> October 28 draft (historical): Free 1 type/1 Google account/5 envelopes monthly/0 workflows; Pro 10/5/25/5; Business 50/5/100/20; Teams 100 types per workspace/5 Google accounts per host/100 envelopes per paid host monthly/25 workflows per workspace, minimum three hosts.
 
-1. Create USD recurring Stripe prices for the six paid plan/period combinations. Annual amounts are totals per year, not monthly equivalents.
+1. Create USD recurring Stripe prices for the eight sellable plan/period mappings: Starter, Professional, Team and the additional Team seat, each monthly and annual. Annual amounts are totals per year, not monthly equivalents. Enterprise is a custom contract with no checkout.
 2. Map existing price IDs in master admin Plans & entitlements. Checkout verifies active price, amount, currency and recurring period against site pricing. Never edit existing subscriber prices to migrate their rate silently.
 3. Verify STRIPE_WEBHOOK_SECRET for the existing SaaS webhook, using signed events. Keep BILLING_CHECKOUT_ENABLED false until the subscription tests, team-seat reconciliation and organization budget review pass.
 4. Use audited, expiring admin overrides only for an explicit support reason. Existing over-limit records are retained; new allocations are blocked. Workflow execution pauses when enabled workflows exceed the current plan allowance.
-5. Teams members inherit the billing workspace plan while their membership and its owner’s subscription remain active. Envelopes are one pooled workspace allowance (50 on Team); additional seats do not multiply it, and retained documents from removed members count against the current month. Enabled workflows share a 25-rule budget across active members. Workspaces owned by one billing owner share that seat/resource pool; membership does not grant the right to create a new billing workspace. Paid enrollment remains gated until provider configuration and test-mode billing verification pass.
+5. Teams members inherit the billing workspace plan while their membership and its owner’s subscription remain active. Envelopes are one pooled workspace allowance (50 on Team); additional seats do not multiply it, and retained documents from removed members count against the current month. Enabled workflows share a 100-rule budget across active members. Workspaces owned by one billing owner share that seat/resource pool; membership does not grant the right to create a new billing workspace. Paid enrollment remains gated until provider configuration and test-mode billing verification pass.
 
 ## Team permission matrix
 

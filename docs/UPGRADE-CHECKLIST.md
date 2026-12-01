@@ -1,4 +1,4 @@
-> Historical upgrade notes: new subscriptions use the canonical catalog in [Pricing and billing](PRICING_AND_BILLING.md) and `src/lib/pricing-catalog.mjs`. Its envelope pools — Free 0, Starter 5, Professional 20, Team 50 pooled per workspace (extra seats never multiply allowances) — supersede the October figures below; legacy subscription allowances remain preserved.
+> Historical upgrade notes: new subscriptions and every price/limit claim below follow the canonical catalog in [Pricing and billing](PRICING_AND_BILLING.md) and `src/lib/pricing-catalog.mjs`. The October policy block is kept only as history; legacy subscription allowances remain preserved.
 
 # Zenvio complete-upgrade checklist
 
@@ -6,7 +6,9 @@ Requested October 28, 2026. Baseline production commit: 4965387.
 
 ## Approved commercial policy
 
-Owner approved October 28 (envelope figures superseded by the canonical catalog: Free 0 / Pro 20 / Business 50 / Team 50 pooled): Free 1 active appointment type / 1 Google account / 0 included envelopes / no workflows; Pro 10 / 5 / 20 / 5; Business 50 / 5 / 50 / 20; Teams 100 types per workspace / 5 calendars per host / 50-envelope pooled workspace allowance / 25 workflows per workspace; Teams minimum three hosts. Existing records and confirmed appointments must survive limit changes. Existing prices remain unchanged. Paid enrollment requires complete configuration and verified billing flows.
+> **Historical policy — superseded 2026-11-24.** Current commercial terms come from [Pricing and billing](PRICING_AND_BILLING.md) / `src/lib/pricing-catalog.mjs`: Free $0; Starter $9.99 monthly or $95.88 yearly; Professional $19.99 or $191.88; Team (`business`) $34.99 or $335.88 with 3 included seats and additional seats at $5.00 or $48.00; Enterprise is a custom contract. Envelope pools: Free 0, Starter 5, Professional 20, Team 50 pooled per workspace (extra seats never multiply allowances).
+>
+> October 28 draft (historical): Free 1 active appointment type / 1 Google account / 5 envelopes monthly / no workflows; Pro 10 / 5 / 25 / 5; Business 50 / 5 / 100 / 20; Teams 100 types per workspace / 5 calendars per host / 100 envelopes per paid host monthly / 25 workflows per workspace; Teams minimum three hosts. Existing records and confirmed appointments must survive limit changes. Paid enrollment requires complete configuration and verified billing flows.
 
 ## Delivery order
 
@@ -38,7 +40,7 @@ Implemented in this upgrade release (deployment tracked in PR #1): reminder outb
 - [x] Local production build and typecheck passed before final documentation/CI changes; rerun required on final commit.
 - [x] Initial upgrade commit passed real Postgres concurrent requests and Chromium desktop/mobile checks in GitHub CI. Final commit must rerun these checks. Local browser aborts at launch.
 - [x] Desktop/mobile screenshots reviewed; final template-draft PDF rendering check included in browser CI.
-- [x] Shared per-host and billing-workspace Teams budgets, membership-derived entitlements and billing-owner restrictions implemented and tested.
+- [x] Shared billing-workspace Teams budgets (pooled allowances), membership-derived entitlements and billing-owner restrictions implemented and tested.
 - [ ] Real provider test-mode verification for Connect, Resend delivery and Google sync.
 - [x] Production promotion and read-only smoke checks.
 
