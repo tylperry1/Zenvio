@@ -1,6 +1,10 @@
 import { NextRequest } from "next/server";
 import { adminSession } from "@/lib/admin";
-import { billingReadiness } from "@/lib/billing-readiness";
+import {
+  billingReadiness,
+  billingWebhookReadiness,
+  webhookCoverageProblem,
+} from "@/lib/billing-readiness";
 import { getPool } from "@/lib/db";
 import { billingSettings, billingEnvGates } from "@/lib/pricing-activation";
 import { stripeClient, stripeEnvironment } from "@/lib/billing";
@@ -45,9 +49,11 @@ export async function GET() {
         ),
         db.query(
           `SELECT coalesce(plan,'free') plan,
-                  count(*) FILTER (WHERE status IN ('active','trialing'))::int active,
+                  count(*) FILTER (WHERE status='active')::int active,
+                  count(*) FILTER (WHERE status='trialing')::int trialing,
                   count(*) FILTER (WHERE status='past_due')::int past_due,
                   count(*) FILTER (WHERE status='unpaid')::int unpaid,
+                  count(*) FILTER (WHERE status='canceled')::int canceled,
                   count(*) FILTER (WHERE status='incomplete')::int incomplete,
                   coalesce(sum(seats) FILTER (WHERE status IN ('active','trialing')),0)::int seats
              FROM private.subscriptions GROUP BY 1`,
@@ -109,8 +115,10 @@ export async function GET() {
           plan: plan.id,
           name: plan.name,
           active: row?.active ?? 0,
+          trialing: row?.trialing ?? 0,
           pastDue: row?.past_due ?? 0,
           unpaid: row?.unpaid ?? 0,
+          canceled: row?.canceled ?? 0,
           seats: row?.seats ?? 0,
         };
       },
@@ -120,7 +128,7 @@ export async function GET() {
       0,
     );
     const activeSubscribers = subscriptions.rows.reduce(
-      (total, row) => total + Number(row.active || 0),
+      (total, row) => total + Number(row.active || 0) + Number(row.trialing || 0),
       0,
     );
 
@@ -150,11 +158,15 @@ export async function GET() {
       applied_at: string;
     }[];
     const catalogMigration = "110_single_billing_catalog.sql";
+    const paymentRecoveryMigration = "111_billing_payment_recovery.sql";
     const migrations = {
       applied: appliedMigrations.length,
       latest: appliedMigrations.at(-1)?.name ?? null,
       catalogApplied: appliedMigrations.some(
         (row) => row.name === catalogMigration,
+      ),
+      paymentRecoveryApplied: appliedMigrations.some(
+        (row) => row.name === paymentRecoveryMigration,
       ),
     };
     const activationItems = buildActivationChecklist({
@@ -194,8 +206,10 @@ export async function GET() {
         subscribers: {
           active: activeSubscribers,
           failedPayments,
+          trialing: subscriptions.rows.reduce((n, row) => n + Number(row.trialing || 0), 0),
           pastDue: subscriptions.rows.reduce((n, row) => n + Number(row.past_due || 0), 0),
           unpaid: subscriptions.rows.reduce((n, row) => n + Number(row.unpaid || 0), 0),
+          canceled: subscriptions.rows.reduce((n, row) => n + Number(row.canceled || 0), 0),
         },
         renewals: renewals.rows[0] ?? { next_7: 0, next_30: 0, canceling: 0 },
         webhook: {
@@ -247,6 +261,8 @@ export async function POST(request: NextRequest) {
       const { sandboxAccepted } = await import("@/lib/launch-controls");
       if (!(await sandboxAccepted()))
         throw new ApiError("Record Stripe sandbox lifecycle acceptance before enabling paid enrollment.", 409);
+      const webhookCoverage = webhookCoverageProblem(await billingWebhookReadiness());
+      if (webhookCoverage) throw new ApiError(webhookCoverage, 409);
       const readiness = await billingReadiness();
       if (!readiness.checkoutEnabled)
         throw new ApiError(

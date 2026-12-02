@@ -11,12 +11,16 @@ import {
 } from "./pricing-catalog.mjs";
 import { rewardReferralOnPaidSubscription } from "./referrals";
 import { ApiError } from "./server";
+import {
+  graceDeadline,
+  planForSubscription,
+} from "./subscription-entitlement.mjs";
 export async function saveSubscription(
   client: PoolClient,
   subscription: Stripe.Subscription,
   userId: string,
 ) {
-  const paid = ["active", "trialing"].includes(subscription.status);
+  const activeOrTrialing = ["active", "trialing"].includes(subscription.status);
   const revenue=subscriptionRevenue(subscription);
   await client.query(`insert into private.subscription_revenue_snapshots(user_id,subscription_id,currency,mrr_cents,status,complete,issue)
     values($1,$2,$3,$4,$5,$6,$7) on conflict(user_id) do update set subscription_id=$2,currency=$3,mrr_cents=$4,status=$5,complete=$6,issue=$7,reconciled_at=now()`,
@@ -78,9 +82,32 @@ export async function saveSubscription(
     "professional",
     "enterprise",
   ];
-  const plan = paid && paidPlans.includes(mappedPlan) ? mappedPlan : "free";
+  const now = new Date();
+  const pastDue = subscription.status === "past_due";
+  // Read the existing deadline before writing. A later retry webhook must not
+  // move the deadline forward: the first failed payment starts one fixed window.
+  const priorGrace = pastDue
+    ? (
+        await client.query(
+          "SELECT past_due_since,grace_period_ends_at FROM private.subscriptions WHERE user_id=$1",
+          [userId],
+        )
+      ).rows[0]
+    : null;
+  const graceEndsAt = pastDue
+    ? new Date(priorGrace?.grace_period_ends_at || graceDeadline(now))
+    : null;
+  const mappedPaidPlan = paidPlans.includes(mappedPlan) ? mappedPlan : "free";
+  const plan = planForSubscription(
+    {
+      plan: mappedPaidPlan,
+      status: subscription.status,
+      gracePeriodEndsAt: graceEndsAt,
+    },
+    now,
+  );
   await client.query(
-    "UPDATE private.subscriptions SET catalog_version=$8,promotion_ends_at=$9,monthly_amount_cents=$10,envelope_allowance=COALESCE($11,envelope_allowance),subscription_id=$1,plan=$2,status=$3,current_period_end=$4,cancel_at_period_end=$5,seats=$7,updated_at=now() WHERE user_id=$6",
+    "UPDATE private.subscriptions SET catalog_version=$8,promotion_ends_at=$9,monthly_amount_cents=$10,envelope_allowance=COALESCE($11,envelope_allowance),subscription_id=$1,plan=$2,status=$3,current_period_end=$4,cancel_at_period_end=$5,seats=$7,past_due_since=CASE WHEN $3='past_due' THEN COALESCE(past_due_since,$12::timestamptz) ELSE NULL END,grace_period_ends_at=CASE WHEN $3='past_due' THEN COALESCE(grace_period_ends_at,$13::timestamptz) ELSE NULL END,updated_at=now() WHERE user_id=$6",
     [
       subscription.id,
       plan,
@@ -89,9 +116,14 @@ export async function saveSubscription(
       subscription.cancel_at_period_end,
       userId,
       seats, version, promoEnd ? new Date(promoEnd*1000) : null, monthlyAmount, catalogEnvelope,
+      pastDue ? now : null,
+      graceEndsAt,
     ],
   );
-  if (paid && ["individual", "team", "starter", "professional", "business"].includes(plan)) {
+  if (
+    activeOrTrialing &&
+    ["individual", "team", "starter", "professional", "business"].includes(plan)
+  ) {
     await rewardReferralOnPaidSubscription(client, userId);
   }
 }

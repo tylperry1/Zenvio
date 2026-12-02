@@ -17,8 +17,8 @@ type Plan = {
 };
 type Data = {
   catalog: { plans: Plan[] };
-  distribution: { plan: string; name: string; active: number; pastDue: number; unpaid: number; seats: number }[];
-  subscribers: { active: number; failedPayments: number; pastDue: number; unpaid: number };
+  distribution: { plan: string; name: string; active: number; trialing: number; pastDue: number; unpaid: number; canceled: number; seats: number }[];
+  subscribers: { active: number; failedPayments: number; trialing: number; pastDue: number; unpaid: number; canceled: number };
   renewals: { next_7: number; next_30: number; canceling: number };
   webhook: { total: number; last24h: number; failed24h: number; lastAt: string | null; configured: boolean };
   mappingStatus: { ready: boolean; missing: string[] };
@@ -137,7 +137,7 @@ export function AdminPricing() {
 
       <div className="ds-kpis">
         <Kpi label="Sellable items" icon="layers" value={data.catalog.plans.length} detail="Starter, Professional, Team, extra seat" />
-        <Kpi label="Active subscribers" icon="users" value={data.subscribers.active} detail="Active or trialing" />
+        <Kpi label="Active subscribers" icon="users" value={data.subscribers.active} detail={`${data.subscribers.trialing} trialing · ${data.subscribers.canceled} canceled`} />
         <Kpi
           label="Failed payments"
           icon="card"
@@ -257,7 +257,9 @@ export function AdminPricing() {
                 <tr>
                   <th>Plan</th>
                   <th className="num">Active</th>
+                  <th className="num">Trialing</th>
                   <th className="num">Past due</th>
+                  <th className="num">Canceled</th>
                   <th className="num">Seats</th>
                 </tr>
               </thead>
@@ -266,7 +268,9 @@ export function AdminPricing() {
                   <tr key={row.plan}>
                     <td>{row.name}</td>
                     <td className="num">{row.active}</td>
+                    <td className="num">{row.trialing}</td>
                     <td className="num">{row.pastDue}</td>
+                    <td className="num">{row.canceled}</td>
                     <td className="num">{row.seats}</td>
                   </tr>
                 ))}

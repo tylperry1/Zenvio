@@ -3,7 +3,11 @@ import { session, sameOrigin, body, failure, ApiError } from "@/lib/server";
 import { getPool } from "@/lib/db";
 import { stripeClient } from "@/lib/billing";
 import { saveSubscription } from "@/lib/subscription-management";
-import { billingReadiness } from "@/lib/billing-readiness";
+import {
+  billingReadiness,
+  billingWebhookReadiness,
+  webhookCoverageProblem,
+} from "@/lib/billing-readiness";
 import {
   authorizePreview,
   previewChange,
@@ -47,6 +51,9 @@ export async function POST(req: NextRequest) {
           : customerMessages.billing.enrollPricingUnavailable,
         503,
       );
+    const webhookCoverage = webhookCoverageProblem(await billingWebhookReadiness());
+    if (webhookCoverage)
+      throw new ApiError(customerMessages.billing.enrollPreparing, 503);
 
     const db = await getPool().connect(),
       stripe = await stripeClient();

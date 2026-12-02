@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import ts from "typescript";
 import * as contract from "../src/lib/webhook-events.mjs";
+import * as catalog from "../src/lib/pricing-catalog.mjs";
 
 function loadTs(file, deps = {}) {
   const filename = path.resolve(file);
@@ -27,6 +28,31 @@ function loadTs(file, deps = {}) {
 }
 
 const processor = loadTs("src/lib/stripe-webhook.ts");
+
+function readinessModule(endpoint) {
+  return loadTs("src/lib/billing-readiness.ts", {
+    "./db": {
+      databaseConfigured: () => true,
+      getPool: () => ({ query: async () => ({ rows: [] }) }),
+    },
+    "./launch-controls": {
+      launchControls: async () => ({ checkoutEnabled: true }),
+      sandboxAccepted: async () => true,
+    },
+    "./platform-settings": { integrationValue: async () => "synthetic" },
+    "./stripe-environment": {
+      stripeDeploymentEnvironment: () => "production",
+      stripeKeyMode: () => "live",
+      stripeKeyProblem: () => false,
+    },
+    "./pricing-catalog.mjs": catalog,
+    "./billing": {
+      stripeClient: async () => ({
+        webhookEndpoints: { list: async () => ({ data: endpoint ? [endpoint] : [] }) },
+      }),
+    },
+  });
+}
 
 test("the webhook contract is unique and covers every handled event", () => {
   const events = contract.REQUIRED_WEBHOOK_EVENTS;
@@ -73,6 +99,38 @@ test("coverage reports missing events and keeps extra events non-fatal", () => {
   const empty = contract.webhookEventCoverage(null);
   assert.equal(empty.covered, false);
   assert.equal(empty.missing.length, contract.REQUIRED_WEBHOOK_EVENTS.length);
+});
+
+test("paid enrollment fails closed when the existing endpoint is missing events", async () => {
+  const missingCharge = contract.REQUIRED_WEBHOOK_EVENTS.filter(
+    (type) => type !== "charge.failed",
+  );
+  const readiness = readinessModule({
+    id: "we_billing",
+    url: "https://gozenvio.com/api/billing/webhook",
+    status: "enabled",
+    enabled_events: missingCharge,
+  });
+  const report = await readiness.billingWebhookReadiness();
+  assert.equal(report.found, true);
+  assert.equal(report.coverage.covered, false);
+  assert.match(readiness.webhookCoverageProblem(report), /charge\.failed/);
+
+  const absent = readinessModule(null);
+  assert.match(
+    absent.webhookCoverageProblem(await absent.billingWebhookReadiness()),
+    /not found/i,
+  );
+});
+
+test("a complete enabled endpoint has no activation blocker", async () => {
+  const readiness = readinessModule({
+    id: "we_billing",
+    url: "https://gozenvio.com/api/billing/webhook",
+    status: "enabled",
+    enabled_events: contract.REQUIRED_WEBHOOK_EVENTS,
+  });
+  assert.equal(readiness.webhookCoverageProblem(await readiness.billingWebhookReadiness()), null);
 });
 
 test("the existing billing endpoint is selected and never recreated", () => {

@@ -247,9 +247,8 @@ export const PLAN_FEATURES = frozen({
     "Everything in Starter",
     "Unlimited booking pages and an advanced client portal",
     "Payments, documents and the full marketing suite",
-    "Campaigns, reviews, analytics and growth tools",
-    "Zenvio AI Assistant and marketplace integrations",
-    "Authenticated API access and webhooks",
+    "Campaign reporting, reviews, analytics and growth tools",
+    "Zenvio AI Assistant",
     "10,000 contacts, 2,000 marketing emails, 200 AI credits, 20 envelopes, 5 GB",
   ]),
   business: frozen([
@@ -264,7 +263,7 @@ export const PLAN_FEATURES = frozen({
   enterprise: frozen([
     "Custom seats, locations and usage limits",
     "Negotiated annual terms",
-    "Advanced access controls and higher API limits",
+    "Advanced access controls and higher usage limits",
     "Priority support with negotiated add-ons",
   ]),
 });

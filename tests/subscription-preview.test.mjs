@@ -414,11 +414,13 @@ test("expired, malformed, and future quotes are refused", () => {
 
 test("the quote never trusts client-supplied amounts", () => {
   const { token } = preview.signPreview(quote());
-  const [issuedAt, prorationDate] = token.split(".");
+  const [issuedAt, prorationDate, signature] = token.split(".");
   assert.equal(Number(issuedAt) > 0, true);
   assert.equal(Number(prorationDate), 1760000000);
-  // The token carries no money; the server recomputes from Stripe and compares.
-  assert.equal(token.includes("734"), false);
+  // The token is exactly timestamp.prorationDate.signature; it carries no money.
+  // Do not scan the random signature for amount digits.
+  assert.equal(token.split(".").length, 3);
+  assert.match(signature, /^[a-f0-9]{64}$/);
 });
 
 /* ---------- preview route ---------- */
@@ -648,6 +650,12 @@ function enrollFixture({ local = v4Local(), members = 0 } = {}) {
     "@/lib/subscription-management": { saveSubscription: async () => {} },
     "@/lib/billing-readiness": {
       billingReadiness: async () => ({ checkoutEnabled: true, connected: true, blockers: [] }),
+      billingWebhookReadiness: async () => ({
+        found: true,
+        status: "enabled",
+        coverage: { covered: true, missing: [] },
+      }),
+      webhookCoverageProblem: () => null,
     },
     "@/lib/pricing-catalog.mjs": v4,
     "@/lib/pricing-activation": {

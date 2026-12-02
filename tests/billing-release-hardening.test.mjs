@@ -288,6 +288,41 @@ function entitlementDb(row) {
   };
 }
 
+test("a past-due paid plan keeps its limits inside grace and drops them after expiry", async () => {
+  const inGrace = await entitlements.entitlementUsage(
+    "u-grace",
+    entitlementDb({
+      plan: "professional",
+      status: "past_due",
+      seats: 1,
+      catalog_version: "2026-11-v4",
+      override_plan: null,
+      override_catalog_version: null,
+      effective_plan: null,
+      grace_period_ends_at: new Date(Date.now() + 86_400_000),
+    }),
+  );
+  assert.equal(inGrace.plan, "professional");
+  assert.equal(inGrace.limits.contacts, 10000);
+  assert.equal(inGrace.features.aiAssistant, true);
+
+  const expired = await entitlements.entitlementUsage(
+    "u-expired",
+    entitlementDb({
+      plan: "professional",
+      status: "past_due",
+      seats: 1,
+      catalog_version: "2026-11-v4",
+      override_plan: null,
+      override_catalog_version: null,
+      effective_plan: null,
+      grace_period_ends_at: new Date(Date.now() - 1000),
+    }),
+  );
+  assert.equal(expired.plan, "free");
+  assert.equal(expired.features.aiAssistant, false);
+});
+
 test("a Business grant keeps Team limits and seats", async () => {
   const state = await entitlements.entitlementUsage(
     "u1",

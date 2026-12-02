@@ -12,6 +12,7 @@ import {
 } from "./entitlement-policy";
 import { featureAccess, featureAllowed, featureById } from "./feature-matrix.mjs";
 import { planDisplayName } from "./pricing-catalog.mjs";
+import { planForSubscription } from "./subscription-entitlement.mjs";
 export {
   planLimits,
   planLimitsFor,
@@ -25,7 +26,7 @@ export async function entitlementUsage(
 ) {
   const r = (
     await db.query(
-      `SELECT s.plan,s.status,s.seats,s.catalog_version,o.plan override_plan,o.catalog_version override_catalog_version,private.effective_plan(u.id) effective_plan FROM public."user" u LEFT JOIN private.subscriptions s ON s.user_id=u.id LEFT JOIN private.entitlement_overrides o ON o.user_id=u.id AND o.expires_at>now() WHERE u.id=$1`,
+      `SELECT s.plan,s.status,s.seats,s.catalog_version,s.grace_period_ends_at,o.plan override_plan,o.catalog_version override_catalog_version,private.effective_plan(u.id) effective_plan FROM public."user" u LEFT JOIN private.subscriptions s ON s.user_id=u.id LEFT JOIN private.entitlement_overrides o ON o.user_id=u.id AND o.expires_at>now() WHERE u.id=$1`,
       [user],
     )
   ).rows[0];
@@ -37,7 +38,11 @@ export async function entitlementUsage(
     : r?.catalog_version ?? null;
   const plan = (r?.effective_plan ||
     r?.override_plan ||
-    (["active", "trialing"].includes(r?.status) ? r?.plan : "free")) as Plan;
+    planForSubscription({
+      plan: r?.plan,
+      status: r?.status,
+      gracePeriodEndsAt: r?.grace_period_ends_at,
+    })) as Plan;
   const effective: Plan =
     Object.hasOwn(planLimits, plan) &&
     !(

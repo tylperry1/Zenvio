@@ -32,7 +32,7 @@ test("free workspaces never receive Professional or Team features", () => {
 });
 
 test("Professional surfaces stay closed to free and Starter workspaces", () => {
-  for (const id of ["reviews", "advancedPortal", "growthTools"]) {
+  for (const id of ["reviews", "advancedPortal", "growthTools", "campaigns", "analytics"]) {
     assert.equal(matrix.featureAllowed("free", id), false, `free ${id}`);
     assert.equal(matrix.featureAllowed("starter", id), false, `starter ${id}`);
     assert.equal(matrix.featureAllowed("professional", id), true, `professional ${id}`);
@@ -41,11 +41,13 @@ test("Professional surfaces stay closed to free and Starter workspaces", () => {
 });
 
 test("Starter includes its own surfaces but not Professional ones", () => {
-  for (const id of ["documents", "automations", "aiAssistant", "videoMeetings", "textMessages"]) {
+  for (const id of ["documents", "automations", "videoMeetings", "textMessages"]) {
     assert.equal(matrix.featureAllowed("free", id), false, `free ${id}`);
     assert.equal(matrix.featureAllowed("starter", id), true, `starter ${id}`);
     assert.equal(matrix.featureAllowed("professional", id), true, `professional ${id}`);
   }
+  assert.equal(matrix.featureAllowed("starter", "aiAssistant"), false);
+  assert.equal(matrix.featureAllowed("professional", "aiAssistant"), true);
   for (const id of ["bookings", "calendarSync", "contacts", "email", "storage"]) {
     assert.equal(matrix.featureAllowed("free", id), true, `free ${id}`);
   }
@@ -102,6 +104,8 @@ test("portal, growth and assistant routes gate before doing provider work", () =
   assert.match(read("src/app/api/growth/memberships/route.ts"), /requireFeature\(token, 'growthTools'\)/);
   assert.match(read("src/app/api/assistant/chat/route.ts"), /requireFeature\(user\.id, "aiAssistant"\)/);
   assert.match(read("src/app/api/assistant/actions/route.ts"), /requireFeature\(user\.id, "aiAssistant"\)/);
+  assert.match(read("src/app/api/marketing/sources/route.ts"), /requireFeature\(token, "campaigns"\)/);
+  assert.match(read("src/app/api/smart-profiles/route.ts"), /featureAllowed\(resolvedPlan, "analytics"\)/);
   // Public storefront reads and customer checkout must stay open.
   const offers = read("src/app/api/growth/offers/route.ts");
   assert.match(offers, /if \(host\)/);

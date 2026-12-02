@@ -31,7 +31,12 @@ export type ActivationChecklistInput = {
   billingValidated: boolean;
   sandboxAccepted: boolean;
   enrollmentEnabled: boolean;
-  migrations: { applied: number; latest: string | null; catalogApplied: boolean };
+  migrations: {
+    applied: number;
+    latest: string | null;
+    catalogApplied: boolean;
+    paymentRecoveryApplied: boolean;
+  };
   emailReady: boolean;
   featuresEnforced: boolean;
   checkoutEnabled: boolean;
@@ -137,17 +142,22 @@ export function buildActivationChecklist(
     {
       id: "migrations",
       label: "Production migrations applied",
-      status: input.migrations.applied > 0 && input.migrations.catalogApplied
-        ? "ready"
-        : "blocked",
+      status:
+        input.migrations.applied > 0 &&
+        input.migrations.catalogApplied &&
+        input.migrations.paymentRecoveryApplied
+          ? "ready"
+          : "blocked",
       detail:
         input.migrations.applied > 0
           ? `${input.migrations.applied} migrations applied; latest ${input.migrations.latest ?? "unknown"}.`
           : "No applied migrations were found.",
       ownerAction:
-        input.migrations.applied > 0 && input.migrations.catalogApplied
+        input.migrations.applied > 0 &&
+        input.migrations.catalogApplied &&
+        input.migrations.paymentRecoveryApplied
           ? undefined
-          : "Apply pending migrations, including 110_single_billing_catalog.sql, before enabling enrollment.",
+          : "Apply pending migrations, including 110_single_billing_catalog.sql and 111_billing_payment_recovery.sql, before enabling enrollment.",
     },
     {
       id: "email_delivery",

@@ -40,9 +40,10 @@ const ready = (overrides = {}) => ({
   sandboxAccepted: true,
   enrollmentEnabled: true,
   migrations: {
-    applied: 110,
-    latest: "110_single_billing_catalog.sql",
+    applied: 111,
+    latest: "111_billing_payment_recovery.sql",
     catalogApplied: true,
+    paymentRecoveryApplied: true,
   },
   emailReady: true,
   featuresEnforced: true,
@@ -103,8 +104,9 @@ test("a partially subscribed endpoint names the missing events", () => {
 
 test("missing migrations, email delivery and validation block activation", () => {
   const cases = [
-    ["migrations", { migrations: { applied: 0, latest: null, catalogApplied: false } }],
-    ["migrations", { migrations: { applied: 109, latest: "109_x.sql", catalogApplied: false } }],
+    ["migrations", { migrations: { applied: 0, latest: null, catalogApplied: false, paymentRecoveryApplied: false } }],
+    ["migrations", { migrations: { applied: 109, latest: "109_x.sql", catalogApplied: false, paymentRecoveryApplied: false } }],
+    ["migrations", { migrations: { applied: 110, latest: "110_single_billing_catalog.sql", catalogApplied: true, paymentRecoveryApplied: false } }],
     ["email_delivery", { emailReady: false }],
     ["billing_validated", { billingValidated: false }],
     ["sandbox_acceptance", { sandboxAccepted: false }],

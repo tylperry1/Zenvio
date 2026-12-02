@@ -2,6 +2,7 @@ import type { PoolClient } from "pg";
 import { getPool } from "./db";
 import { ApiError } from "./server";
 import { planAllowances } from "./pricing-catalog.mjs";
+import { planForSubscription } from "./subscription-entitlement.mjs";
 export type Meter =
   | "aiCredits"
   | "videoMinutes"
@@ -21,12 +22,17 @@ export async function usageOwner(db:DB,user:string) {
 }
 export async function subscriptionUsage(user:string,db:DB=getPool()) {
  const owner=await usageOwner(db,user);
- const row=(await db.query("select s.plan,s.status,s.catalog_version,exists(select 1 from private.platform_roles where user_id=$1 and enabled) or exists(select 1 from private.entitlement_overrides where user_id=$1 and expires_at>now()) exempt from private.subscriptions s where s.user_id=$1",[owner])).rows[0];
+ const row=(await db.query("select s.plan,s.status,s.catalog_version,s.grace_period_ends_at,exists(select 1 from private.platform_roles where user_id=$1 and enabled) or exists(select 1 from private.entitlement_overrides where user_id=$1 and expires_at>now()) exempt from private.subscriptions s where s.user_id=$1",[owner])).rows[0];
  // One allowance table for every plan; retired ids resolve through planAllowances.
  const enforced=!row?.exempt;
  const planKey = row?.plan;
  const allowance = planAllowances(planKey);
- const allowances=enforced&&["active","trialing"].includes(row?.status) ? allowance : null;
+ const paidAccess=planForSubscription({
+  plan: row?.plan,
+  status: row?.status,
+  gracePeriodEndsAt: row?.grace_period_ends_at,
+ }) !== "free";
+ const allowances=enforced&&paidAccess ? allowance : null;
  const totals=(await db.query(`select meter,sum(case when state='settled' then consumed else reserved end)::text used,
  sum(included_quantity)::text included_used from private.subscription_usage_reservations
  where billing_owner=$1 and period=date_trunc('month',now() at time zone 'UTC')::date and state<>'released' group by meter`,[owner])).rows;

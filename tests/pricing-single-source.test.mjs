@@ -98,11 +98,13 @@ test("checkout stays closed until test acceptance and one enablement flag", () =
 
   const route = read("src/app/api/subscription-enroll/route.ts");
   assert.match(route, /const readiness = await billingReadiness\(\)/);
+  assert.match(route, /webhookCoverageProblem\(await billingWebhookReadiness\(\)\)/);
   assert.match(route, /enrollPreparing/);
 
   const admin = read("src/app/api/admin/pricing/route.ts");
   assert.match(admin, /ENABLE_PAID_ENROLLMENT/);
   assert.match(admin, /BILLING_VALIDATED/);
+  assert.match(admin, /webhookCoverageProblem\(await billingWebhookReadiness\(\)\)/);
   assert.match(admin, /readiness\.checkoutEnabled/);
   assert.doesNotMatch(admin, /set_pricing_v4|ENABLE_PAID_V4_ENROLLMENT/);
 });

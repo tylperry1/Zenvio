@@ -81,9 +81,9 @@ export const FEATURES = Object.freeze([
   Object.freeze({
     id: "aiAssistant",
     label: "Zenvio AI Assistant",
-    minimumPlan: "starter",
-    enforcement: "allowance",
-    control: "aiCredits",
+    minimumPlan: "professional",
+    enforcement: "plan",
+    control: "plan",
   }),
   Object.freeze({
     id: "videoMeetings",
@@ -121,6 +121,20 @@ export const FEATURES = Object.freeze([
     control: "plan",
   }),
   Object.freeze({
+    id: "campaigns",
+    label: "Campaign reporting and attribution",
+    minimumPlan: "professional",
+    enforcement: "plan",
+    control: "plan",
+  }),
+  Object.freeze({
+    id: "analytics",
+    label: "Advanced identity and booking analytics",
+    minimumPlan: "professional",
+    enforcement: "plan",
+    control: "plan",
+  }),
+  Object.freeze({
     id: "teamWorkspace",
     label: "Team workspace and shared schedules",
     minimumPlan: "business",
@@ -143,32 +157,18 @@ export const FEATURES = Object.freeze([
  */
 export const PENDING_PLAN_GATES = Object.freeze([
   Object.freeze({
-    id: "campaigns",
-    label: "Marketing campaigns",
-    intendedPlan: "professional",
-    surface:
-      "There is no bulk-campaign endpoint; campaign-style email is governed by the email allowance.",
-  }),
-  Object.freeze({
-    id: "analytics",
-    label: "Advanced analytics",
-    intendedPlan: "professional",
-    surface:
-      "Owner analytics are available on every plan; there is no separate paid analytics endpoint.",
-  }),
-  Object.freeze({
     id: "marketplace",
     label: "Marketplace integrations",
     intendedPlan: "professional",
     surface:
-      "Studio and print-on-demand routes are not plan-gated; public storefront checkout stays open.",
+      "Studio and print-on-demand routes are buyer-facing; no separate seller integration surface is advertised.",
   }),
   Object.freeze({
     id: "apiAccess",
     label: "Authenticated API access",
     intendedPlan: "professional",
     surface:
-      "No public API credential surface exists yet, so there is nothing to gate.",
+      "No public API credential surface exists, so the catalog does not advertise API access.",
   }),
 ]);
 

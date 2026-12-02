@@ -3,6 +3,10 @@ import { databaseConfigured, getPool } from "./db";
 import { integrationValue } from "./platform-settings";
 import { stripeDeploymentEnvironment, stripeKeyMode, stripeKeyProblem } from "./stripe-environment";
 import { CATALOG_ID, SELLABLE_PLANS } from "./pricing-catalog.mjs";
+import {
+  selectWebhookEndpoint,
+  webhookEndpointReport,
+} from "./webhook-events.mjs";
 
 /**
  * One paid-checkout readiness check.
@@ -24,6 +28,27 @@ const unavailable = (reason: string) => ({
   checkoutEnabled: false,
   blockers: [reason],
 });
+
+export function webhookCoverageProblem(endpoint: ReturnType<typeof webhookEndpointReport>) {
+  if (!endpoint.found) return "Stripe webhook endpoint was not found. Restore the existing endpoint.";
+  if (endpoint.status !== "enabled")
+    return "Stripe webhook endpoint is not enabled. Enable the existing endpoint.";
+  if (!endpoint.coverage.covered)
+    return `Stripe webhook endpoint is missing required events: ${endpoint.coverage.missing.join(", ")}.`;
+  return null;
+}
+
+/** Read-only verification of the existing endpoint's event contract. */
+export async function billingWebhookReadiness() {
+  try {
+    const { stripeClient } = await import("./billing");
+    const stripe = await stripeClient();
+    const endpoints = await stripe.webhookEndpoints.list({ limit: 100 });
+    return webhookEndpointReport(selectWebhookEndpoint(endpoints.data));
+  } catch {
+    return webhookEndpointReport(null);
+  }
+}
 
 export async function billingReadiness() {
   if (!databaseConfigured()) return unavailable("Account database isn’t available");
