@@ -190,14 +190,22 @@ try {
   await profilePage.getByRole("button", { name: "Copy link", exact: true }).click();
   await profilePage.getByRole("status").filter({ hasText: "Couldn’t copy the link." }).waitFor();
 
-  // 9. Create & sync reports the real refusal, protects the button, and retries idempotently.
+  // 9. Create & sync reports the refusal beside the form, protects the button, and retries idempotently.
+  // The coupon POST is intercepted so this suite can never create a real Stripe coupon, even if the
+  // local app happens to have live credentials.
   const couponPage = await adminContext.newPage();
   couponPage.on("pageerror", (error) => errors.push(error.message));
   const couponPosts = [];
+  const couponRefusal = "Isolated fixture refused the coupon mutation.";
   await couponPage.route("**/api/admin/billing", async (route) => {
     if (route.request().method() === "POST" && route.request().postData()?.includes('"action":"coupon"')) {
       couponPosts.push(JSON.parse(route.request().postData()));
       await new Promise((resolve) => setTimeout(resolve, 500));
+      return route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({ error: couponRefusal }),
+      });
     }
     return route.continue();
   });
@@ -216,10 +224,10 @@ try {
   await createButton.click();
   assert.equal(await createButton.isDisabled(), true, "submit button must be disabled while the request is in flight");
   const first = await createResponse;
-  assert.ok(first.status() >= 400, "fixture has no Stripe sandbox acceptance");
+  assert.equal(first.status(), 409);
   const firstBody = await first.json();
-  assert.equal(typeof firstBody.error, "string");
-  await couponPage.locator("form.bc-form").getByText(firstBody.error, { exact: true }).waitFor();
+  assert.equal(firstBody.error, couponRefusal);
+  await couponPage.locator("form.bc-form").getByText(couponRefusal, { exact: true }).waitFor();
   await couponPage.waitForFunction(() => {
     const button = [...document.querySelectorAll("button")].find((node) => node.textContent?.includes("Create & sync to Stripe"));
     return button instanceof HTMLButtonElement && !button.disabled;
@@ -232,7 +240,7 @@ try {
   );
   await retry.click();
   const second = await retryResponse;
-  assert.ok(second.status() >= 400);
+  assert.equal(second.status(), 409);
   assert.equal(couponPosts.length, 2, "the coupon action must be sent exactly once per attempt");
   assert.equal(typeof couponPosts[0].operationId, "string", "coupon actions need an operation ID");
   assert.equal(
