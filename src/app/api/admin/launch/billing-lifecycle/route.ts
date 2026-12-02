@@ -90,6 +90,19 @@ function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new ApiError(message, 409);
 }
 
+async function waitForClock(stripe: Stripe, id: string, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const clock = await stripe.testHelpers.testClocks.retrieve(id);
+    if (clock.status === "ready") return clock;
+    if (clock.status === "internal_failure")
+      throw new ApiError("Stripe test clock failed to advance.", 409);
+    if (Date.now() >= deadline)
+      throw new ApiError("Stripe test clock did not become ready.", 409);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
 async function waitForSubscription(
   stripe: Stripe,
   id: string,
@@ -407,6 +420,7 @@ export async function POST(request: NextRequest) {
     await stripe.testHelpers.testClocks.advance(clock.id, {
       frozen_time: Math.floor(Date.now() / 1000) + 32 * 24 * 60 * 60,
     });
+    await waitForClock(stripe, clock.id);
     const pastDue = await waitForSubscription(stripe, activeGrace.id, ["past_due", "unpaid"], 20000);
     assert(pastDue.status === "past_due", "Failed renewal did not enter past_due grace.");
     const failedInvoice = pastDue.latest_invoice;
@@ -459,6 +473,7 @@ export async function POST(request: NextRequest) {
     await stripe.testHelpers.testClocks.advance(clock.id, {
       frozen_time: Math.floor(Date.now() / 1000) + 64 * 24 * 60 * 60,
     });
+    await waitForClock(stripe, clock.id);
     const canceled = await waitForSubscription(stripe, recovered.id, ["canceled"], 20000);
     await signedDelivery(request, stripe, secret, run, userB, "customer.subscription.deleted", "canceled", {
       id: canceled.id,
