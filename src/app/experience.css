@@ -556,8 +556,9 @@
     border-radius: 0;
   }
   .as-launcher.as-launcher {
-    right: 16px;
-    bottom: 16px;
+    /* Clear the shared bottom bar and the iPhone home-indicator inset. */
+    right: max(14px, env(safe-area-inset-right));
+    bottom: calc(var(--shell-bottom-nav, 0px) + 14px);
     padding: 0 14px;
   }
   .as-launcher span {

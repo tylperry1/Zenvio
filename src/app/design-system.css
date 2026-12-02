@@ -440,6 +440,12 @@
 @media (max-width: 760px) {
   .shell .shell-content { padding-bottom: 96px; }
 }
+@media (max-width: 640px) {
+  .shell .shell-content {
+    /* Bottom bar + 14px gap + 46px launcher + breathing room above it. */
+    padding-bottom: calc(var(--shell-bottom-nav, 0px) + 72px);
+  }
+}
 /* Offers & classes section switcher: match the workspace segmented tabs. */
 .shell-content > [class*="commerce_shell"] > [class*="commerce_actions"] { display: inline-flex; gap: 2px; padding: 3px; margin-top: 20px; border-radius: 10px; background: var(--surface-inset); flex-wrap: nowrap; max-width: 100%; overflow-x: auto; }
 .shell-content > [class*="commerce_shell"] > [class*="commerce_actions"] > button { height: 34px; padding: 0 14px; border-radius: 8px; background: transparent; color: var(--text-secondary); font-size: 13px; font-weight: 500; white-space: nowrap; }
@@ -1128,8 +1134,8 @@
 .platform-social-links a:hover { text-decoration: underline; }
 @media (max-width: 640px) {
   .vc-grid { grid-template-columns: 1fr; }
-  .vc-launcher { right: 14px; bottom: 14px; height: 46px; padding: 0 16px; }
-  .vc-panel { left: 12px; right: 12px; bottom: 12px; top: auto; width: auto; max-height: calc(100dvh - 24px); }
+  .vc-launcher { right: max(14px, env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); height: 46px; padding: 0 16px; }
+  .vc-panel { left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom)); top: auto; width: auto; max-height: calc(100dvh - 24px - env(safe-area-inset-bottom)); }
   .vc-card { padding: 14px; }
 }
 

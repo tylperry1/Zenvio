@@ -12,6 +12,8 @@ body {
 .shell {
   --shell-sidebar: 256px;
   --shell-topbar: 60px;
+  /* Zero while the desktop rail is in use; phones set the real bar height. */
+  --shell-bottom-nav: 0px;
   display: grid;
   grid-template-columns: var(--shell-sidebar) minmax(0, 1fr);
   min-height: 100svh;
@@ -1508,11 +1510,15 @@ body {
 .shell-bottom-nav { display: none; }
 
 @media (max-width: 640px) {
+  .shell {
+    /* 6px top + 52px tap target + 6px bottom + the home-indicator inset. */
+    --shell-bottom-nav: calc(64px + env(safe-area-inset-bottom));
+  }
   .shell .shell-menu,
   .shell .shell-close,
   .shell .shell-sidebar { display: none; }
   .shell-main {
-    padding-bottom: calc(64px + env(safe-area-inset-bottom));
+    padding-bottom: var(--shell-bottom-nav);
   }
   .shell-content {
     padding-bottom: calc(24px + env(safe-area-inset-bottom));
