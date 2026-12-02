@@ -38,6 +38,7 @@ function readinessModule(endpoint) {
     "./launch-controls": {
       launchControls: async () => ({ checkoutEnabled: true }),
       sandboxAccepted: async () => true,
+      billingLifecycleAccepted: async () => true,
     },
     "./platform-settings": { integrationValue: async () => "synthetic" },
     "./stripe-environment": {
@@ -48,10 +49,30 @@ function readinessModule(endpoint) {
     "./pricing-catalog.mjs": catalog,
     "./billing": {
       stripeClient: async () => ({
+        v2: {
+          core: {
+            eventDestinations: {
+              list: async () => ({ data: endpoint ? [endpoint] : [] }),
+            },
+          },
+        },
         webhookEndpoints: { list: async () => ({ data: endpoint ? [endpoint] : [] }) },
       }),
     },
   });
+}
+
+function liveEndpoint(overrides = {}) {
+  return {
+    id: contract.LIVE_BILLING_WEBHOOK_ID,
+    object: "v2.core.event_destination",
+    type: "webhook_endpoint",
+    livemode: true,
+    status: "enabled",
+    webhook_endpoint: { url: contract.LIVE_BILLING_WEBHOOK_URL },
+    enabled_events: contract.REQUIRED_WEBHOOK_EVENTS,
+    ...overrides,
+  };
 }
 
 test("the webhook contract is unique and covers every handled event", () => {
@@ -105,12 +126,7 @@ test("paid enrollment fails closed when the existing endpoint is missing events"
   const missingCharge = contract.REQUIRED_WEBHOOK_EVENTS.filter(
     (type) => type !== "charge.failed",
   );
-  const readiness = readinessModule({
-    id: "we_billing",
-    url: "https://gozenvio.com/api/billing/webhook",
-    status: "enabled",
-    enabled_events: missingCharge,
-  });
+  const readiness = readinessModule(liveEndpoint({ enabled_events: missingCharge }));
   const report = await readiness.billingWebhookReadiness();
   assert.equal(report.found, true);
   assert.equal(report.coverage.covered, false);
@@ -124,37 +140,46 @@ test("paid enrollment fails closed when the existing endpoint is missing events"
 });
 
 test("a complete enabled endpoint has no activation blocker", async () => {
-  const readiness = readinessModule({
-    id: "we_billing",
-    url: "https://gozenvio.com/api/billing/webhook",
-    status: "enabled",
-    enabled_events: contract.REQUIRED_WEBHOOK_EVENTS,
-  });
+  const readiness = readinessModule(liveEndpoint());
   assert.equal(readiness.webhookCoverageProblem(await readiness.billingWebhookReadiness()), null);
 });
 
 test("the existing billing endpoint is selected and never recreated", () => {
   const endpoints = [
     { id: "we_other", url: "https://example.test/api/marketplace/webhook", enabled_events: [] },
-    {
-      id: "we_billing",
-      url: "https://gozenvio.com/api/billing/webhook?tenant=1",
-      status: "enabled",
-      enabled_events: contract.REQUIRED_WEBHOOK_EVENTS,
-    },
+    liveEndpoint(),
   ];
   const found = contract.selectWebhookEndpoint(endpoints);
-  assert.equal(found.id, "we_billing");
+  assert.equal(found.id, contract.LIVE_BILLING_WEBHOOK_ID);
   assert.equal(contract.selectWebhookEndpoint([]), null);
   assert.equal(contract.selectWebhookEndpoint(null), null);
 
   const report = contract.webhookEndpointReport(found);
   assert.equal(report.found, true);
+  assert.equal(report.url, contract.LIVE_BILLING_WEBHOOK_URL);
+  assert.equal(report.livemode, true);
   assert.equal(report.status, "enabled");
   assert.equal(report.coverage.covered, true);
   assert.equal(Object.hasOwn(report, "secret"), false);
 
   const missing = contract.webhookEndpointReport(null);
   assert.equal(missing.found, false);
+  assert.equal(missing.livemode, null);
   assert.equal(missing.coverage.covered, false);
+});
+
+test("production readiness rejects a test destination, wrong ID, URL or mode", async () => {
+  const rejected = [
+    liveEndpoint({ id: "we_1Ub6ccQMz0wiUqo0YsEqZHpW" }),
+    liveEndpoint({ livemode: false }),
+    liveEndpoint({ webhook_endpoint: { url: "https://gozenvio.com/api/billing/sandbox-webhook" } }),
+    liveEndpoint({ webhook_endpoint: { url: "https://gozenvio.com/api/billing/other" } }),
+    liveEndpoint({ webhook_endpoint: { url: "https://example.test/api/billing/webhook" } }),
+    liveEndpoint({ webhook_endpoint: { url: contract.LIVE_BILLING_WEBHOOK_URL + "?tenant=1" } }),
+  ];
+  for (const endpoint of rejected) {
+    const readiness = readinessModule(endpoint);
+    const report = await readiness.billingWebhookReadiness();
+    assert.equal(report.found, false, `${endpoint.id} ${endpoint.livemode} must not satisfy production`);
+  }
 });

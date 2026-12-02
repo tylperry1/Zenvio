@@ -52,6 +52,12 @@ export const RECENTLY_ADDED_WEBHOOK_EVENTS = Object.freeze([
 /** Path of the one production webhook endpoint. Never a second endpoint. */
 export const BILLING_WEBHOOK_PATH = "/api/billing/webhook";
 
+/** The only accepted live billing destination. Never create a replacement endpoint. */
+export const LIVE_BILLING_WEBHOOK_ID = "we_1Ua4tqQMz0wiUqo0tvGA5VqC";
+
+/** The exact production webhook URL. */
+export const LIVE_BILLING_WEBHOOK_URL = "https://gozenvio.com/api/billing/webhook";
+
 /**
  * Compare the events enabled on a Stripe endpoint with the required contract.
  * Extra enabled events are reported but never treated as a failure.
@@ -72,15 +78,43 @@ export function webhookEventCoverage(enabledEvents) {
   };
 }
 
-/** Find the existing billing endpoint among the account's webhook endpoints. */
-export function selectWebhookEndpoint(endpoints, path = BILLING_WEBHOOK_PATH) {
+function endpointUrl(endpoint) {
+  return String(endpoint?.webhook_endpoint?.url || endpoint?.url || "");
+}
+
+/**
+ * Find the existing billing endpoint among v1 webhook endpoints or v2 event
+ * destinations. v2 destinations carry the URL at webhook_endpoint.url.
+ */
+export function selectWebhookEndpoint(endpoints, options = {}) {
   const list = Array.isArray(endpoints) ? endpoints : [];
+  const settings = typeof options === "string" ? { path: options } : options || {};
+  const {
+    path = BILLING_WEBHOOK_PATH,
+    id = null,
+    url = null,
+    livemode = null,
+  } = settings;
   return (
-    list.find((endpoint) =>
-      String(endpoint?.url || "")
-        .split("?")[0]
-        .endsWith(path),
-    ) || null
+    list.find((endpoint) => {
+      if (!endpoint || typeof endpoint !== "object") return false;
+      if (endpoint.type && endpoint.type !== "webhook_endpoint") return false;
+      if (id && endpoint.id !== id) return false;
+      if (typeof livemode === "boolean" && endpoint.livemode !== livemode) return false;
+      const actual = endpointUrl(endpoint);
+      if (!actual) return false;
+      try {
+        const parsed = new URL(actual);
+        if (parsed.pathname !== path) return false;
+        if (url) {
+          const expected = new URL(url);
+          if (parsed.href !== expected.href) return false;
+        }
+      } catch {
+        return false;
+      }
+      return true;
+    }) || null
   );
 }
 
@@ -92,14 +126,16 @@ export function webhookEndpointReport(endpoint) {
       id: null,
       url: null,
       status: null,
+      livemode: null,
       coverage: webhookEventCoverage([]),
     };
   }
   return {
     found: true,
     id: typeof endpoint.id === "string" ? endpoint.id : null,
-    url: typeof endpoint.url === "string" ? endpoint.url : null,
+    url: endpointUrl(endpoint) || null,
     status: typeof endpoint.status === "string" ? endpoint.status : null,
+    livemode: typeof endpoint.livemode === "boolean" ? endpoint.livemode : null,
     coverage: webhookEventCoverage(endpoint.enabled_events),
   };
 }

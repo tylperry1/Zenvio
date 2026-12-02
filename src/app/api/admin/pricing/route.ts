@@ -7,11 +7,11 @@ import {
 } from "@/lib/billing-readiness";
 import { getPool } from "@/lib/db";
 import { billingSettings, billingEnvGates } from "@/lib/pricing-activation";
-import { stripeClient, stripeEnvironment } from "@/lib/billing";
+import { stripeEnvironment } from "@/lib/billing";
 import { mailReady } from "@/lib/mail";
 import { sandboxAccepted } from "@/lib/launch-controls";
 import { stripeDeploymentEnvironment } from "@/lib/stripe-environment";
-import { selectWebhookEndpoint, webhookEndpointReport } from "@/lib/webhook-events.mjs";
+
 import { buildActivationChecklist, activationSummary } from "@/lib/activation-checklist";
 import { FEATURES, PENDING_PLAN_GATES } from "@/lib/feature-matrix.mjs";
 import {
@@ -141,14 +141,10 @@ export async function GET() {
         .query("SELECT name, applied_at FROM private.schema_migrations ORDER BY name")
         .catch(() => ({ rows: [] as { name: string; applied_at: string }[] })),
     ]);
-    let webhookEndpoint: ReturnType<typeof webhookEndpointReport> | null = null;
+    let webhookEndpoint: Awaited<ReturnType<typeof billingWebhookReadiness>> | null = null;
     if (readiness.connected) {
       try {
-        const stripe = await stripeClient();
-        const endpoints = await stripe.webhookEndpoints.list({ limit: 100 });
-        webhookEndpoint = webhookEndpointReport(
-          selectWebhookEndpoint(endpoints.data),
-        );
+        webhookEndpoint = await billingWebhookReadiness();
       } catch {
         webhookEndpoint = null;
       }

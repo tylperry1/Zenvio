@@ -4,6 +4,7 @@ import Module from "node:module";
 import path from "node:path";
 import test from "node:test";
 import ts from "typescript";
+import * as webhookContract from "../src/lib/webhook-events.mjs";
 
 function load(file, deps = {}) {
   const filename = path.resolve(file);
@@ -149,6 +150,7 @@ test("billing readiness fails closed without a database and does not call getPoo
     "./launch-controls": {
       launchControls: async () => ({ checkoutEnabled: true }),
       sandboxAccepted: async () => true,
+      billingLifecycleAccepted: async () => true,
     },
     "./platform-settings": { integrationValue: async () => "secret" },
     "./stripe-environment": load("src/lib/stripe-environment.ts"),
@@ -179,6 +181,7 @@ test("checkout readiness is one gate on the single validation flag", async () =>
       "./launch-controls": {
         launchControls: async () => ({ checkoutEnabled: true }),
         sandboxAccepted: async () => true,
+        billingLifecycleAccepted: async () => true,
       },
       "./platform-settings": {
         integrationValue: async (key) => (key === "STRIPE_SECRET_KEY" ? "sk_live_x" : "whsec_x"),
@@ -187,6 +190,28 @@ test("checkout readiness is one gate on the single validation flag", async () =>
         stripeDeploymentEnvironment: () => "production",
         stripeKeyMode: () => "live",
         stripeKeyProblem: () => false,
+      },
+      "./billing": {
+        stripeClient: async () => ({
+          v2: {
+            core: {
+              eventDestinations: {
+                list: async () => ({
+                  data: [
+                    {
+                      id: webhookContract.LIVE_BILLING_WEBHOOK_ID,
+                      type: "webhook_endpoint",
+                      livemode: true,
+                      status: "enabled",
+                      webhook_endpoint: { url: webhookContract.LIVE_BILLING_WEBHOOK_URL },
+                      enabled_events: webhookContract.REQUIRED_WEBHOOK_EVENTS,
+                    },
+                  ],
+                }),
+              },
+            },
+          },
+        }),
       },
     });
   };

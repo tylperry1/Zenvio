@@ -1,9 +1,15 @@
-import { launchControls, sandboxAccepted } from "./launch-controls";
+import {
+  billingLifecycleAccepted,
+  launchControls,
+  sandboxAccepted,
+} from "./launch-controls";
 import { databaseConfigured, getPool } from "./db";
 import { integrationValue } from "./platform-settings";
 import { stripeDeploymentEnvironment, stripeKeyMode, stripeKeyProblem } from "./stripe-environment";
 import { CATALOG_ID, SELLABLE_PLANS } from "./pricing-catalog.mjs";
 import {
+  LIVE_BILLING_WEBHOOK_ID,
+  LIVE_BILLING_WEBHOOK_URL,
   selectWebhookEndpoint,
   webhookEndpointReport,
 } from "./webhook-events.mjs";
@@ -38,13 +44,39 @@ export function webhookCoverageProblem(endpoint: ReturnType<typeof webhookEndpoi
   return null;
 }
 
-/** Read-only verification of the existing endpoint's event contract. */
+/**
+ * Read-only verification of the existing endpoint's event contract.
+ *
+ * Workbench event destinations are v2 objects. Listing them with the legacy
+ * v1 webhookEndpoints API returns an empty list even when the destination is
+ * enabled. Prefer v2 and retain a v1 fallback for older accounts.
+ */
 export async function billingWebhookReadiness() {
   try {
     const { stripeClient } = await import("./billing");
     const stripe = await stripeClient();
-    const endpoints = await stripe.webhookEndpoints.list({ limit: 100 });
-    return webhookEndpointReport(selectWebhookEndpoint(endpoints.data));
+    let endpoints: unknown[] = [];
+    try {
+      const destinations = await stripe.v2.core.eventDestinations.list({
+        limit: 100,
+        include: ["webhook_endpoint.url"],
+      });
+      endpoints = Array.isArray(destinations.data) ? destinations.data : [];
+    } catch {
+      // Older accounts may only expose v1 webhook endpoints.
+    }
+    if (!endpoints.length) {
+      const legacy = await stripe.webhookEndpoints.list({ limit: 100 });
+      endpoints = Array.isArray(legacy.data) ? legacy.data : [];
+    }
+    const production = stripeDeploymentEnvironment() === "production";
+    return webhookEndpointReport(
+      selectWebhookEndpoint(endpoints, {
+        id: production ? LIVE_BILLING_WEBHOOK_ID : null,
+        url: production ? LIVE_BILLING_WEBHOOK_URL : null,
+        livemode: production,
+      }),
+    );
   } catch {
     return webhookEndpointReport(null);
   }
@@ -75,6 +107,12 @@ export async function billingReadiness() {
     blockers.push("Billing acceptance is pending");
   if (!(await launchControls()).checkoutEnabled) blockers.push("Subscription checkout is disabled");
   if (!(await sandboxAccepted())) blockers.push("Stripe sandbox acceptance is pending");
+  if (!(await billingLifecycleAccepted()))
+    blockers.push("Full application billing acceptance is pending");
+  if (key) {
+    const webhookProblem = webhookCoverageProblem(await billingWebhookReadiness());
+    if (webhookProblem) blockers.push(webhookProblem);
+  }
 
   return {
     connected: Boolean(key),
