@@ -121,8 +121,9 @@ try {
         assert.equal(await page.getByText("Application error",{exact:true}).count(),0,route);
         if(route==="/admin/billing"){
           await page.getByRole("heading",{name:"Billing & catalog",exact:true}).waitFor();
-          await page.getByRole("button",{name:"Save draft",exact:true}).waitFor();
-          assert.ok(await page.getByLabel(/Professional plan/i).count(),"Billing draft should expose dollar plan inputs");
+          await page.getByRole("heading",{name:"Billing & revenue",exact:true}).waitFor();
+          await page.getByRole("heading",{name:"Catalog ↔ Stripe mapping",exact:true}).waitFor();
+          assert.equal(await page.getByRole("button",{name:"Save draft",exact:true}).count(),0,"Billing catalog must not expose a price editor");
         }
         if(route === "/app/clients" && width <= 640) {
           const clientOverflow=await page.locator(".client-table-wrap").evaluate(n=>n.scrollWidth-n.clientWidth);
