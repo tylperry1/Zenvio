@@ -113,6 +113,7 @@ export async function POST(request: NextRequest) {
   const createdProducts: string[] = [];
   const fixtureUsers: string[] = [];
   let run = "";
+  let stage = "authorize";
   try {
     sameOrigin(request);
     const { token } = await adminSession();
@@ -120,6 +121,7 @@ export async function POST(request: NextRequest) {
     if (input.action !== "run" || input.confirmation !== CONFIRMATION)
       throw new ApiError("Confirm the full application lifecycle acceptance run.");
 
+    stage = "credentials";
     const key = await integrationValue("STRIPE_SANDBOX_SECRET_KEY");
     const secret = await integrationValue("STRIPE_SANDBOX_WEBHOOK_SECRET");
     if (!secret)
@@ -149,12 +151,14 @@ export async function POST(request: NextRequest) {
       return id;
     };
 
+    stage = "fixtures";
     const userA = await createUser("primary");
     const userB = await createUser("recovery");
     const initial = await local(db, userA);
     assert(initial?.plan === "free", "The fixture account did not start on Free.");
     checks.push("fixture accounts isolated from real accounts");
 
+    stage = "prices";
     const product = await stripe.products.create({
       name: `Zenvio lifecycle acceptance ${suffix}`,
       metadata: { zenvio_lifecycle_run: run },
@@ -219,6 +223,7 @@ export async function POST(request: NextRequest) {
       return customer;
     };
 
+    stage = "starter_subscription";
     const customerA = await createCustomer(userA, "Zenvio lifecycle primary", "primary");
     const starter = await stripe.subscriptions.create({
       customer: customerA.id,
@@ -237,6 +242,7 @@ export async function POST(request: NextRequest) {
     const activeStarter = await waitForSubscription(stripe, starter.id, ["active", "trialing"]);
     checks.push("canonical Starter monthly test subscription activated");
 
+    stage = "checkout";
     const checkout = await stripe.checkout.sessions.create({
       mode: "subscription",
       customer: customerA.id,
@@ -273,6 +279,7 @@ export async function POST(request: NextRequest) {
     assert(row?.subscription_id === activeStarter.id, "Starter subscription ID was not stored.");
     checks.push("Checkout completion and subscription.created synchronized Starter entitlement");
 
+    stage = "upgrade";
     const baseItem = activeStarter.items.data[0];
     const upgraded = await stripe.subscriptions.update(activeStarter.id, {
       items: [{ id: baseItem.id, price: professionalPrice.id, quantity: 1 }],
@@ -288,6 +295,7 @@ export async function POST(request: NextRequest) {
     assert(row?.plan === "professional", "Professional upgrade was not synchronized.");
     checks.push("Starter to Professional upgrade synchronized");
 
+    stage = "downgrade";
     const downgraded = await stripe.subscriptions.update(activeStarter.id, {
       items: [{ id: upgraded.items.data[0].id, price: starterPrice.id, quantity: 1 }],
       proration_behavior: "none",
@@ -302,6 +310,7 @@ export async function POST(request: NextRequest) {
     assert(row?.plan === "starter", "Professional downgrade was not synchronized.");
     checks.push("Professional to Starter downgrade synchronized");
 
+    stage = "team";
     const team = await stripe.subscriptions.update(activeStarter.id, {
       items: [{ id: downgraded.items.data[0].id, price: businessPrice.id, quantity: 1 }],
       proration_behavior: "none",
@@ -317,6 +326,7 @@ export async function POST(request: NextRequest) {
     assert(row?.seats === 3, "Team did not include three seats.");
     checks.push("Team base plan synchronized with three included seats");
 
+    stage = "team_seat";
     const teamWithSeat = await stripe.subscriptions.update(team.id, {
       items: [
         { id: team.items.data[0].id, price: businessPrice.id, quantity: 1 },
@@ -335,6 +345,7 @@ export async function POST(request: NextRequest) {
     assert(row?.seats === 4, "Fourth paid seat was not synchronized.");
     checks.push("Fourth Team seat synchronized as one paid extra seat");
 
+    stage = "portal";
     const portal = await stripe.billingPortal.sessions.create({
       customer: customerA.id,
       return_url: "https://gozenvio.com/app/billing",
@@ -342,6 +353,7 @@ export async function POST(request: NextRequest) {
     assert(/^https:\/\//.test(portal.url), "Billing Portal session URL was not created.");
     checks.push("Billing Portal session created");
 
+    stage = "invoices";
     const invoices = await stripe.invoices.list({ customer: customerA.id, limit: 10 });
     assert(invoices.data.length > 0, "No test invoice was available.");
     assert(
@@ -350,6 +362,7 @@ export async function POST(request: NextRequest) {
     );
     checks.push("Invoice history and hosted invoice access verified");
 
+    stage = "admin_reporting";
     const adminProjection = (
       await db.query(
         'SELECT u.id,coalesce(s.plan,\'free\') plan,private.effective_plan(u.id) effective_plan,s.status,s.seats FROM public."user" u LEFT JOIN private.subscriptions s ON s.user_id=u.id WHERE u.id=$1',
@@ -360,6 +373,7 @@ export async function POST(request: NextRequest) {
     assert(adminProjection?.seats === 4, "Admin reporting did not show four seats.");
     checks.push("Master Admin subscription projection verified");
 
+    stage = "grace_subscription";
     const clock = await stripe.testHelpers.testClocks.create({
       frozen_time: Math.floor(Date.now() / 1000),
       name: `Zenvio lifecycle ${suffix}`,
@@ -383,6 +397,7 @@ export async function POST(request: NextRequest) {
       customer: customerB.id,
     });
 
+    stage = "grace_advance";
     const failedPaymentMethod = await stripe.paymentMethods.attach("pm_card_chargeCustomerFail", {
       customer: customerB.id,
     });
@@ -408,6 +423,7 @@ export async function POST(request: NextRequest) {
     assert(row?.grace_period_ends_at, "Past-due grace deadline was not recorded.");
     checks.push("Past-due grace period synchronized");
 
+    stage = "recovery";
     const goodPaymentMethod = await stripe.paymentMethods.attach("pm_card_visa", {
       customer: customerB.id,
     });
@@ -430,6 +446,7 @@ export async function POST(request: NextRequest) {
     assert(!row?.grace_period_ends_at, "Payment recovery did not clear the grace deadline.");
     checks.push("Payment recovery restored active Starter access");
 
+    stage = "cancellation";
     const canceling = await stripe.subscriptions.update(recovered.id, {
       cancel_at_period_end: true,
       metadata: { user_id: userB, zenvio_lifecycle_run: run },
@@ -453,11 +470,13 @@ export async function POST(request: NextRequest) {
     assert(row?.plan === "free", "Canceled subscription retained paid entitlement.");
     checks.push("Cancellation and period-end expiration removed paid access");
 
+    stage = "isolation";
     const primary = await local(db, userA);
     assert(primary?.plan === "business" && primary?.seats === 4, "Recovery fixture changed the primary tenant.");
     assert(primary?.customer_id === customerA.id, "Tenant isolation was not preserved.");
     checks.push("Tenant isolation preserved across fixture accounts");
 
+    stage = "record";
     const detail = {
       scope: "application_subscription_lifecycle",
       runId: run,
@@ -471,7 +490,15 @@ export async function POST(request: NextRequest) {
     );
     return Response.json({ ok: true, runId: run, checks, message: "Full application billing lifecycle acceptance passed in Stripe test mode." });
   } catch (error) {
-    return failure(error);
+    if (error instanceof ApiError) return failure(error);
+    return Response.json(
+      {
+        error: "Full application lifecycle acceptance failed.",
+        stage,
+        detail: (error instanceof Error ? error.message : "Unknown error").slice(0, 300),
+      },
+      { status: 500 },
+    );
   } finally {
     const db = getPool();
     for (const userId of fixtureUsers) {
