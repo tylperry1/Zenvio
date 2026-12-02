@@ -257,7 +257,7 @@ try {
   await adminMenu.getByRole("navigation", { name: "Revenue", exact: true }).getByRole("link", { name: "Subscriptions" }).waitFor();
   await billingToggle.click();
   await adminMenu.getByRole("textbox", { name: "Filter admin sections" }).fill("supplier");
-  await adminMenu.getByRole("link", { name: "Suppliers & fulfillment" }).waitFor();
+  await adminMenu.getByRole("link", { name: "Suppliers & fulfillment", exact: true }).waitFor();
   await adminMenu.getByRole("textbox", { name: "Filter admin sections" }).press("Escape");
   await adminMenu.screenshot({ path: "test-results/admin-menu-desktop.png" });
   await adminMenu.setViewportSize({ width: 390, height: 844 });
