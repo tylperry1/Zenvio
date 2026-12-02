@@ -147,11 +147,12 @@ export function AdminBillingCenter({ section: requestedSection }: { section: Bil
   );
   // Bumped when leaving Seats (or starting a newer preview) so stale send() completions cannot restore preview.
   const seatsPreviewGen = useRef(0);
+  const sending = useRef(false);
 
   async function load() {
     const r = await fetch("/api/admin/billing", { cache: "no-store" });
-    const d = await r.json();
-    if (!r.ok) throw Error(d.error);
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw Error(d.error || "Unable to load billing controls.");
     setData(d);
   }
 
@@ -169,7 +170,7 @@ export function AdminBillingCenter({ section: requestedSection }: { section: Bil
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ eventId }),
       });
-      const d = await r.json();
+      const d = await r.json().catch(() => ({}));
       if (!r.ok) throw Error(d.error || "Webhook retry failed.");
       setMessage(
         d.alreadyProcessed
@@ -185,6 +186,8 @@ export function AdminBillingCenter({ section: requestedSection }: { section: Bil
   }
 
   async function send(input: Record<string, unknown>, retry = false) {
+    if (sending.current) return;
+    sending.current = true;
     if (input.action === "preview") seatsPreviewGen.current += 1;
     const previewGen = seatsPreviewGen.current;
     const request = retry ? input : { ...input, operationId: crypto.randomUUID() };
@@ -198,8 +201,8 @@ export function AdminBillingCenter({ section: requestedSection }: { section: Bil
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(request),
       });
-      const d = await r.json();
-      if (!r.ok) throw Error(d.error);
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw Error(d.error || "Billing operation failed.");
       setLast(null);
       setMessage(d.message || "Billing operation completed.");
       if (input.action === "preview" && previewGen === seatsPreviewGen.current) {
@@ -218,6 +221,7 @@ export function AdminBillingCenter({ section: requestedSection }: { section: Bil
         }
       }
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }
@@ -503,6 +507,7 @@ export function AdminBillingCenter({ section: requestedSection }: { section: Bil
               aria-busy={busy}
               onSubmit={(e) => {
                 e.preventDefault();
+                if (busy) return;
                 const f = new FormData(e.currentTarget);
                 const discountType = String(f.get("discountType") || "percent");
                 const duration = String(f.get("duration") || "repeating");

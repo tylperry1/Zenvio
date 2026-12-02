@@ -28,7 +28,9 @@ test("coupon creation sends one idempotent request and reports Stripe's answer",
   assert.match(billing, /maxRedemptions:/);
   assert.match(billing, /redeemBy:/);
   assert.match(billing, /firstTimeTransaction:/);
-  assert.match(billing, /if \(!r\.ok\) throw Error\(d\.error\)/);
+  assert.match(billing, /if \(!r\.ok\) throw Error\(d\.error \|\| "Billing operation failed\."\)/);
+  assert.match(billing, /if \(sending\.current\) return;/);
+  assert.match(billing, /sending\.current = false;/);
   assert.match(billing, /setMessage\(d\.message \|\| "Billing operation completed\."\)/);
   assert.match(billing, /await load\(\)/);
   assert.match(billing, /aria-busy=\{busy\}/);
@@ -44,9 +46,22 @@ test("Gelato product and order drawers keep errors local and allow retry", () =>
   assert.match(gelato, /Could not load order\./);
   assert.match(gelato, /Order unavailable/);
   assert.match(gelato, /Retrying…/);
-  assert.match(gelato, /submitting\.current/);
+  assert.match(gelato, /const \[submitting, setSubmitting\] = useState\(false\)/);
+  assert.match(gelato, /if \(submitting\) return null/);
+  assert.match(gelato, /await load\(payload\.action === "product_update"\)/);
+  assert.match(gelato, /setD\(null\)/);
+  assert.match(gelato, /aria-busy=\{submitting \|\| !!busy\}/);
   assert.match(gelato, /<VariantRetailForm/);
   assert.match(gelato, /Retail price could not be saved\./);
+});
+
+test("retry and feedback paths stay visible after a failed action", () => {
+  assert.match(marketing, /shareFeedback/);
+  assert.match(marketing, /<Notice tone=\{shareFeedback\.tone\}>/);
+  assert.match(nfc, /pendingViewNotice/);
+  assert.match(support, /<Availability[\s\S]{0,300}error &&[\s\S]{0,500}sp-layout/);
+  assert.match(address, /setMessage\(d\.message \|\| ""\)/);
+  assert.match(inbox, /deletingTemplate/);
 });
 
 test("Gelato live fulfillment shows the server error inside the confirmation drawer", () => {

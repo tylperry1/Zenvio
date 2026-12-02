@@ -400,10 +400,11 @@ function ReviewsTab() {
   const [replying, setReplying] = useState<string | null>(null);
   const [reply, setReply] = useState("");
   const [shareLink, setShareLink] = useState<{ name: string; link: string } | null>(null);
+  const [shareFeedback, setShareFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
 
   async function load() {
     const r = await fetch("/api/reviews", { cache: "no-store" });
-    const d = await r.json();
+    const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || "Unable to load reviews.");
     setData(d);
   }
@@ -417,7 +418,7 @@ function ReviewsTab() {
     setNotice("");
     try {
       const r = await fetch("/api/reviews", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-      const d = await r.json();
+      const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || "Unable to save.");
       done(d);
       await load();
@@ -479,7 +480,10 @@ function ReviewsTab() {
                     onClick={() =>
                       void act(b.id, { action: "request", bookingId: b.id }, (d) => {
                         if (d.emailed) setNotice(`Review request emailed to ${b.guest_name}.`);
-                        else setShareLink({ name: b.guest_name, link: String(d.link) });
+                        else {
+                          setShareFeedback(null);
+                          setShareLink({ name: b.guest_name, link: String(d.link) });
+                        }
                       })
                     }
                   >
@@ -611,14 +615,14 @@ function ReviewsTab() {
       </Panel>
 
       {shareLink && (
-        <div className="ds-drawer-backdrop" onClick={(e) => e.target === e.currentTarget && setShareLink(null)}>
+        <div className="ds-drawer-backdrop" onClick={(e) => e.target === e.currentTarget && (setShareLink(null), setShareFeedback(null))}>
           <aside className="ds-drawer mkc-share" role="dialog" aria-modal="true" aria-labelledby="mkc-share-title">
             <header>
               <div>
                 <h2 id="mkc-share-title">Review link for {shareLink.name}</h2>
                 <p>Private and single-use. Send it by text or email; it expires in 30 days.</p>
               </div>
-              <button className="ds-btn sm ghost" onClick={() => setShareLink(null)} aria-label="Close" autoFocus>
+              <button className="ds-btn sm ghost" onClick={() => (setShareLink(null), setShareFeedback(null))} aria-label="Close" autoFocus>
                 <Icon name="close" size={16} />
               </button>
             </header>
@@ -628,18 +632,17 @@ function ReviewsTab() {
                 className="ds-btn primary"
                 onClick={() =>
                   void copyText(shareLink.link).then((ok) => {
-                    if (ok) {
-                      setError("");
-                      setNotice("Review link copied.");
-                    } else {
-                      setNotice("");
-                      setError("Couldn’t copy automatically. Select the link and copy it.");
-                    }
+                    setShareFeedback(
+                      ok
+                        ? { tone: "success", text: "Review link copied." }
+                        : { tone: "danger", text: "Couldn’t copy automatically. Select the link and copy it." },
+                    );
                   })
                 }
               >
                 Copy link
               </button>
+              {shareFeedback && <Notice tone={shareFeedback.tone}>{shareFeedback.text}</Notice>}
             </div>
           </aside>
         </div>

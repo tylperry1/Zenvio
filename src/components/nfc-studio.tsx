@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Badge, EmptyState, Kpi, Notice, PageHeader, Panel, Skeleton } from "./ds";
 import { Icon } from "./icons";
 import {
@@ -101,6 +101,7 @@ export function NfcStudio() {
   const [selectedCard, setSelectedCard] = useState("");
   const [batchName, setBatchName] = useState("");
   const [activeBatch, setActiveBatch] = useState<Batch | null>(null);
+  const pendingViewNotice = useRef("");
 
   const adapter = useMemo(() => getNfcAdapter(), []);
 
@@ -156,7 +157,9 @@ export function NfcStudio() {
 
   useEffect(() => {
     setError("");
-    setNotice("");
+    const pending = pendingViewNotice.current;
+    pendingViewNotice.current = "";
+    setNotice(pending);
     if (view === "tags") loadTags().catch((e) => setError(e.message));
     if (view === "history") loadHistory().catch((e) => setError(e.message));
     if (view === "program") {
@@ -681,7 +684,7 @@ export function NfcStudio() {
                         tagType: lastTag.technology || "",
                         capacityBytes: lastTag.capacityBytes,
                       });
-                      setNotice("Tag saved to Tag Manager.");
+                      pendingViewNotice.current = "Tag saved to Tag Manager.";
                       setView("tags");
                     } catch (e) {
                       setError(e instanceof Error ? e.message : "Couldn’t save the tag.");

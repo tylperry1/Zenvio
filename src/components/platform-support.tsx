@@ -663,16 +663,16 @@ function CustomerSupport() {
         }
       />
       <Availability online={data ? data.online : null} />
+      {error && (
+        <Notice tone="danger">
+          {error}{" "}
+          <button type="button" className="ds-btn ghost sm" onClick={() => void load()}>
+            Retry
+          </button>
+        </Notice>
+      )}
       <div className={`sp-layout ${composing || active ? "show-detail" : ""}`}>
         <section className="sp-side" aria-label="Your conversations">
-          {error && (
-            <Notice tone="danger">
-              {error}{" "}
-              <button type="button" className="ds-btn ghost sm" onClick={() => void load()}>
-                Retry
-              </button>
-            </Notice>
-          )}
           {!data && !error ? (
             <div className="sp-list-loading">
               <Skeleton height={56} />

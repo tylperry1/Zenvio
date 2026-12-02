@@ -71,7 +71,7 @@ export function AdminTeam() {
 
   async function load() {
     const r = await fetch("/api/admin/team", { cache: "no-store" });
-    const d = await r.json();
+    const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || "Unable to load the team.");
     setData(d);
   }
@@ -89,15 +89,15 @@ export function AdminTeam() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
       });
-      const d = await r.json();
+      const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || "Unable to save.");
       setNotice(d.message || "Saved.");
       await load();
       return true;
     } catch (e) {
       const message = e instanceof Error ? e.message : "Unable to save.";
-      setError(message);
-      onError?.(message);
+      if (onError) onError(message);
+      else setError(message);
       return false;
     } finally {
       setBusy(false);
@@ -219,7 +219,7 @@ export function AdminTeam() {
                       >
                         {m.enabled ? "Suspend" : "Restore"}
                       </button>
-                      <button className="danger" disabled={busy}                         onClick={() => {
+                      <button className="danger" disabled={busy} onClick={() => {
                           setRemoveError("");
                           setRemoving(m);
                         }}>

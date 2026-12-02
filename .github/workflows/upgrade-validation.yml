@@ -79,6 +79,7 @@ jobs:
       - run: node tests/experience.integration.mjs
       - run: node tests/experience.browser.mjs
       - run: node tests/qa.browser.mjs
+      - run: node tests/interaction-repairs.browser.mjs
       - run: node tests/staff-access.integration.mjs
       - run: node tests/smart-cards.integration.mjs
       - run: node tests/support.integration.mjs

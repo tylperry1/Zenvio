@@ -100,11 +100,11 @@ export function PublicProfileActions({
         className="sc-secondary"
         onClick={async () => {
           setNotice(null);
-          track("share");
           const url = `${window.location.origin}/p/${slug}`;
           try {
             if (navigator.share) {
               await navigator.share({ title: document.title, url });
+              track("share");
               setNotice({ text: "Profile shared." });
               return;
             }

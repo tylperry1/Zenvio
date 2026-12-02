@@ -68,6 +68,12 @@ export function CalendarCenter() {
     setError("");
   }
   useEffect(() => {
+    const detected = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    setZone(detected);
+    setDate(key(new Date(), detected));
+    if (window.innerWidth < 640) setView("day");
+  }, []);
+  useEffect(() => {
     let cancelled = false;
     const fail = (e: unknown, fallback: string) => {
       if (!cancelled) setFilterError((current) => current || (e instanceof Error ? e.message : fallback));
@@ -83,10 +89,6 @@ export function CalendarCenter() {
         if (!cancelled) setOrganizations(d.organizations || []);
       })
       .catch((e) => fail(e, "Teams couldn’t be loaded. Filters may be incomplete."));
-    const detected=Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-    setZone(detected);
-    setDate(key(new Date(),detected));
-    if (window.innerWidth < 640) setView("day");
     fetch("/api/workspace", { cache: "no-store" })
       .then(async (r) => {
         const d = await r.json().catch(() => ({}));

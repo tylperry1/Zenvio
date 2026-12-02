@@ -9,7 +9,11 @@ if (!origin || !["localhost", "127.0.0.1"].includes(new URL(origin).hostname)) {
   throw Error("Local fixtures only");
 }
 const password = "An-isolated-password-123456789!";
-const browser = await chromium.launch({ headless: true });
+const executablePath = process.env.TEST_CHROMIUM_EXECUTABLE;
+const browser = await chromium.launch({
+  headless: true,
+  ...(executablePath ? { executablePath, args: ["--no-sandbox", "--disable-dev-shm-usage"] } : {}),
+});
 const errors = [];
 
 async function signedIn(email, setup) {
@@ -122,9 +126,12 @@ try {
   await member.goto(origin + "/app/calendar");
   const teamsError = member.getByText("Teams fixture unavailable.");
   await teamsError.waitFor();
+  const calendarDate = member.getByLabel("Go to date");
+  await calendarDate.fill("2025-06-15");
   teamsFail = false;
   await member.getByRole("button", { name: "Retry filters", exact: true }).click();
   await teamsError.waitFor({ state: "hidden" });
+  assert.equal(await calendarDate.inputValue(), "2025-06-15", "retrying filters must not reset the selected date");
   await member.unroute("**/api/teams");
 
   // 7. Marketing copy success and unavailable-clipboard failure are both visible.
@@ -186,8 +193,10 @@ try {
   // 9. Create & sync reports the real refusal, protects the button, and retries idempotently.
   const couponPage = await adminContext.newPage();
   couponPage.on("pageerror", (error) => errors.push(error.message));
+  const couponPosts = [];
   await couponPage.route("**/api/admin/billing", async (route) => {
     if (route.request().method() === "POST" && route.request().postData()?.includes('"action":"coupon"')) {
+      couponPosts.push(JSON.parse(route.request().postData()));
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
     return route.continue();
@@ -224,6 +233,13 @@ try {
   await retry.click();
   const second = await retryResponse;
   assert.ok(second.status() >= 400);
+  assert.equal(couponPosts.length, 2, "the coupon action must be sent exactly once per attempt");
+  assert.equal(typeof couponPosts[0].operationId, "string", "coupon actions need an operation ID");
+  assert.equal(
+    couponPosts[0].operationId,
+    couponPosts[1].operationId,
+    "retrying must reuse the original operation ID instead of creating a new coupon operation",
+  );
   const catalog = await (await adminContext.request.get(origin + "/api/admin/billing")).json();
   assert.ok(
     (catalog.coupons || []).filter((coupon) => coupon.code === couponCode).length <= 1,

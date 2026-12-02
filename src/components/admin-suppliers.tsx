@@ -72,7 +72,7 @@ export function AdminSuppliers() {
 
   async function load() {
     const r = await fetch("/api/admin/suppliers", { cache: "no-store" });
-    const d = await r.json();
+    const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || "Unable to load suppliers.");
     setData(d);
   }
@@ -85,15 +85,15 @@ export function AdminSuppliers() {
     setNotice("");
     try {
       const r = await fetch("/api/admin/suppliers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-      const d = await r.json();
+      const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || "Unable to save.");
       await load();
       setNotice(success);
       return d as Record<string, unknown>;
     } catch (e) {
       const message = e instanceof Error ? e.message : "Unable to save.";
-      setError(message);
-      onError?.(message);
+      if (onError) onError(message);
+      else setError(message);
       return null;
     } finally {
       setBusy(false);

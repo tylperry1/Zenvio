@@ -139,7 +139,7 @@ export function AdminUsersActivity() {
     setLoading(true);
     fetch(`/api/admin/activity?status=${status}&page=${page}&search=${encodeURIComponent(query)}`, { cache: "no-store", signal: controller.signal })
       .then(async (r) => {
-        const d = await r.json();
+        const d = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(d.error || "Unable to load users.");
         setData(d);
         setError("");
@@ -153,7 +153,7 @@ export function AdminUsersActivity() {
     setDetailLoading(id);
     try {
       const r = await fetch(`/api/admin/activity?view=user&id=${id}`, { cache: "no-store" });
-      const d = await r.json();
+      const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || "Unable to load this account.");
       setDetail(d);
     } catch (e) {
@@ -165,6 +165,7 @@ export function AdminUsersActivity() {
 
   async function exportCsv() {
     setExportBusy(true);
+    setNotice("");
     setError("");
     try {
       const r = await fetch(`/api/admin/activity?view=csv&status=${status}&search=${encodeURIComponent(query)}`, { cache: "no-store" });
@@ -208,7 +209,7 @@ export function AdminUsersActivity() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "revoke-sessions", userId: revoke.id, reason }),
       });
-      const d = await r.json();
+      const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || "Unable to sign out this user.");
       setNotice(`${revoke.name} was signed out of all devices.`);
       setRevokeError("");

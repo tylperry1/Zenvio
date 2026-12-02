@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Badge, EmptyState, Kpi, Notice, PageHeader, Panel, Segmented, formatDate, relativeTime, usd, type Tone } from "./ds";
 import { Icon } from "./icons";
 import { FILE_TYPES } from "@/lib/studio/design";
@@ -424,16 +424,18 @@ function ProductDrawer({ id, categories, act, busy, onClose }: { id: string; cat
   const [err, setErr] = useState("");
   const [localNotice, setLocalNotice] = useState("");
   const [uploading, setUploading] = useState(false);
-  const submitting = useRef(false);
-  const load = useCallback(async () => {
+  const [submitting, setSubmitting] = useState(false);
+  const load = useCallback(async (resetForm = true) => {
     try {
       const r = await fetch(`/api/admin/gelato?product=${id}`, { cache: "no-store" });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw Error(typeof j.error === "string" ? j.error : "Could not load product.");
       setD(j);
       const p = j.product;
-      setForm({ title: p.title, description: p.description, category: p.category, featured: p.featured, minimumQuantity: p.minimum_quantity, leadTime: p.lead_time, markup: pct(p.markup_bps), margin: pct(p.min_margin_bps), profit: dollars(p.min_profit_cents), minRetail: dollars(p.min_retail_cents), studioEnabled: p.studio_enabled, syncEnabled: p.sync_enabled, shippingEstimate: p.shipping_estimate, artworkRequirements: p.artwork_requirements });
-      setAreas((p.print_areas || []).map((a: Record<string, unknown>) => Object.fromEntries(Object.entries(a).map(([k, v]) => [k, String(v)])) as AreaForm));
+      if (resetForm) {
+        setForm({ title: p.title, description: p.description, category: p.category, featured: p.featured, minimumQuantity: p.minimum_quantity, leadTime: p.lead_time, markup: pct(p.markup_bps), margin: pct(p.min_margin_bps), profit: dollars(p.min_profit_cents), minRetail: dollars(p.min_retail_cents), studioEnabled: p.studio_enabled, syncEnabled: p.sync_enabled, shippingEstimate: p.shipping_estimate, artworkRequirements: p.artwork_requirements });
+        setAreas((p.print_areas || []).map((a: Record<string, unknown>) => Object.fromEntries(Object.entries(a).map(([k, v]) => [k, String(v)])) as AreaForm));
+      }
       setErr("");
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not load product.");
@@ -446,25 +448,26 @@ function ProductDrawer({ id, categories, act, busy, onClose }: { id: string; cat
     return () => window.removeEventListener("keydown", esc);
   }, [load, onClose]);
   const run = async (payload: Record<string, unknown>, msg: string, announce = true) => {
-    if (submitting.current) return null;
-    submitting.current = true;
+    if (submitting) return null;
+    setSubmitting(true);
     setErr("");
     setLocalNotice("");
     try {
       const r = await act(payload, msg, setErr);
       if (r) {
         if (announce) setLocalNotice(msg);
-        await load();
+        // Only a product save refreshes the editable listing. Variant and status actions keep unsaved edits.
+        await load(payload.action === "product_update");
       }
       return r;
     } finally {
-      submitting.current = false;
+      setSubmitting(false);
     }
   };
   const p = d?.product;
   return (
     <div className="ds-drawer-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <aside className="ds-drawer gz-drawer" role="dialog" aria-modal="true" aria-labelledby="gz-product">
+      <aside className="ds-drawer gz-drawer" role="dialog" aria-modal="true" aria-labelledby="gz-product" aria-busy={submitting || !!busy}>
         <header>
           <div>
             <h2 id="gz-product">{p?.title || "Product"}</h2>
@@ -478,18 +481,18 @@ function ProductDrawer({ id, categories, act, busy, onClose }: { id: string; cat
             <>
               <div className="gz-actions">
                 <Link className="ds-btn sm" href={`/marketplace/p/${p.product_id}?preview=1`} target="_blank">Preview listing</Link>
-                {p.status !== "active" && p.status !== "archived" && <button className="ds-btn sm primary" disabled={!!busy} onClick={() => void run({ action: "publish", id }, "Published. The product is now visible in the storefront.")}>Publish</button>}
-                {p.status === "active" && <button className="ds-btn sm" disabled={!!busy} onClick={() => void run({ action: "unpublish", id }, "Unpublished and returned to draft.")}>Unpublish</button>}
-                {p.purchasing_paused && <button className="ds-btn sm" disabled={!!busy} onClick={() => void run({ action: "resume", id }, "Purchasing resumed.")}>Resume purchasing</button>}
-                <button className="ds-btn sm" disabled={!!busy} onClick={() => void run({ action: "refresh_product", id }, "Supplier data refreshed.")}>{busy === "refresh_product" ? "Refreshing…" : "Refresh supplier data"}</button>
-                {p.status !== "archived" && <button className="ds-btn sm ghost" disabled={!!busy} onClick={() => confirm("Archive this product? It is hidden and stops syncing; past orders are kept.") && void run({ action: "archive", id }, "Archived. Order history is preserved.")}>Archive</button>}
+                {p.status !== "active" && p.status !== "archived" && <button className="ds-btn sm primary" disabled={!!busy || submitting} onClick={() => void run({ action: "publish", id }, "Published. The product is now visible in the storefront.")}>Publish</button>}
+                {p.status === "active" && <button className="ds-btn sm" disabled={!!busy || submitting} onClick={() => void run({ action: "unpublish", id }, "Unpublished and returned to draft.")}>Unpublish</button>}
+                {p.purchasing_paused && <button className="ds-btn sm" disabled={!!busy || submitting} onClick={() => void run({ action: "resume", id }, "Purchasing resumed.")}>Resume purchasing</button>}
+                <button className="ds-btn sm" disabled={!!busy || submitting} onClick={() => void run({ action: "refresh_product", id }, "Supplier data refreshed.")}>{busy === "refresh_product" ? "Refreshing…" : "Refresh supplier data"}</button>
+                {p.status !== "archived" && <button className="ds-btn sm ghost" disabled={!!busy || submitting} onClick={() => confirm("Archive this product? It is hidden and stops syncing; past orders are kept.") && void run({ action: "archive", id }, "Archived. Order history is preserved.")}>Archive</button>}
               </div>
               {p.sync_error && <Notice tone="warning">Last sync: {p.sync_error}</Notice>}
               <section className="gz-image">
                 {p.has_image || imgVersion ? <img src={`/api/admin/marketplace/image?product=${p.product_id}&v=${imgVersion}`} alt="" /> : <span>No product photo</span>}
-                <label className="ds-btn sm" aria-disabled={uploading}>
+                <label className="ds-btn sm" aria-disabled={uploading || submitting}>
                   {uploading ? "Uploading…" : "Upload photo"}
-                  <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={uploading} onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; setUploading(true); setErr(""); try { const r = await fetch(`/api/admin/marketplace/image?product=${p.product_id}`, { method: "POST", body: f }); const j = await r.json().catch(() => ({})); if (!r.ok) throw Error(typeof j.error === "string" ? j.error : "Photo upload failed."); setImgVersion(Date.now()); } catch (uploadError) { setErr(uploadError instanceof Error ? uploadError.message : "Photo upload failed."); } finally { setUploading(false); } }} />
+                  <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={uploading || submitting} onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; setUploading(true); setErr(""); try { const r = await fetch(`/api/admin/marketplace/image?product=${p.product_id}`, { method: "POST", body: f }); const j = await r.json().catch(() => ({})); if (!r.ok) throw Error(typeof j.error === "string" ? j.error : "Photo upload failed."); setImgVersion(Date.now()); } catch (uploadError) { setErr(uploadError instanceof Error ? uploadError.message : "Photo upload failed."); } finally { setUploading(false); } }} />
                 </label>
               </section>
               <form className="gz-form" onSubmit={(e) => { e.preventDefault(); void run({ action: "product_update", id, title: form.title, description: form.description, category: form.category, featured: form.featured, minimumQuantity: Number(form.minimumQuantity), leadTime: form.leadTime, markupBps: toBps(form.markup), minMarginBps: toBps(form.margin), minProfitCents: toCents(form.profit), minRetailCents: toCents(form.minRetail), studioEnabled: form.studioEnabled, syncEnabled: form.syncEnabled, shippingEstimate: form.shippingEstimate, artworkRequirements: form.artworkRequirements, printAreas: areas.map((a) => ({ ...a, width_mm: Number(a.width_mm), height_mm: Number(a.height_mm), bleed_mm: Number(a.bleed_mm || 0), safe_mm: Number(a.safe_mm || 0), min_dpi: Number(a.min_dpi || 150) })) }, "Product saved."); }}>
@@ -534,7 +537,7 @@ function ProductDrawer({ id, categories, act, busy, onClose }: { id: string; cat
                 <label className="ds-field">Shipping note<input value={form.shippingEstimate || ""} maxLength={200} placeholder="Shown on the product page" onChange={(e) => setForm({ ...form, shippingEstimate: e.target.value })} /></label>
                 <label className="ds-field">Artwork requirements<textarea rows={2} maxLength={1000} value={form.artworkRequirements || ""} onChange={(e) => setForm({ ...form, artworkRequirements: e.target.value })} /></label>
                 <label className="gz-check"><input type="checkbox" checked={!!form.syncEnabled} onChange={(e) => setForm({ ...form, syncEnabled: e.target.checked })} /> Synchronize supplier costs and availability daily</label>
-                <button className="ds-btn primary" disabled={!!busy}>{busy === "product_update" ? "Saving…" : "Save product"}</button>
+                <button className="ds-btn primary" disabled={!!busy || submitting}>{busy === "product_update" ? "Saving…" : "Save product"}</button>
               </form>
               <section>
                 <h3>Options from Gelato</h3>
@@ -544,12 +547,12 @@ function ProductDrawer({ id, categories, act, busy, onClose }: { id: string; cat
                     <tbody>
                       {d.variants.map((v) => (
                         <tr key={v.id}>
-                          <td><input type="checkbox" aria-label={`Enable ${v.label}`} checked={v.enabled} onChange={(e) => void run({ action: "variant_update", id: v.id, enabled: e.target.checked, retailCents: v.retail_cents }, "Option updated.")} /></td>
+                          <td><input type="checkbox" aria-label={`Enable ${v.label}`} checked={v.enabled} disabled={!!busy || submitting} onChange={(e) => void run({ action: "variant_update", id: v.id, enabled: e.target.checked, retailCents: v.retail_cents }, "Option updated.")} /></td>
                           <td>{v.label}<small className="gz-sub">{v.availability === "unavailable" ? "Unavailable in US · " : ""}<code className="gz-uid">{v.supplier_uid}</code></small></td>
                           <td>{v.unit_cost_cents === null ? "—" : usd(v.unit_cost_cents)}</td>
                           <td>{v.retail_price_cents === null ? "—" : usd(v.retail_price_cents)}{v.violation && <small className="gz-sub bad">{v.violation}</small>}</td>
                           <td>
-                            <VariantRetailForm variant={v} onSave={(payload) => run(payload, "Retail price saved.", false)} busy={busy} />
+                            <VariantRetailForm variant={v} onSave={(payload) => run(payload, "Retail price saved.", false)} busy={busy} locked={submitting} />
                           </td>
                         </tr>
                       ))}
@@ -566,7 +569,7 @@ function ProductDrawer({ id, categories, act, busy, onClose }: { id: string; cat
   );
 }
 
-function VariantRetailForm({ variant, onSave, busy }: { variant: Record<string, any>; onSave: (payload: Record<string, unknown>) => Promise<Record<string, unknown> | null>; busy: string }) {
+function VariantRetailForm({ variant, onSave, busy, locked }: { variant: Record<string, any>; onSave: (payload: Record<string, unknown>) => Promise<Record<string, unknown> | null>; busy: string; locked: boolean }) {
   const [value, setValue] = useState(dollars(variant.retail_cents));
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
@@ -594,9 +597,9 @@ function VariantRetailForm({ variant, onSave, busy }: { variant: Record<string, 
     }
   }
   return (
-    <form onSubmit={submit} aria-busy={saving || !!busy}>
-      <input value={value} onChange={(e) => { setValue(e.target.value); setMessage(null); }} type="number" min={0.01} step="0.01" placeholder="Rule" aria-label={`Retail override for ${variant.label}`} className="gz-mini" disabled={saving || !!busy} />
-      <button className="ds-btn sm" type="submit" disabled={saving || !!busy}>{saving ? "Saving…" : "Save"}</button>
+    <form onSubmit={submit} aria-busy={saving || locked || !!busy}>
+      <input value={value} onChange={(e) => { setValue(e.target.value); setMessage(null); }} type="number" min={0.01} step={0.01} placeholder="Rule" aria-label={`Retail override for ${variant.label}`} className="gz-mini" disabled={saving || locked || !!busy} />
+      <button className="ds-btn sm" type="submit" disabled={saving || locked || !!busy}>{saving ? "Saving…" : "Save"}</button>
       {message && <small className={message.tone === "danger" ? "gz-sub bad" : "gz-sub"} role={message.tone === "danger" ? "alert" : "status"}>{message.text}</small>}
     </form>
   );
@@ -638,7 +641,7 @@ function OrderDrawer({ id, act, busy, onClose }: { id: string; act: Act; busy: s
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
   const [localNotice, setLocalNotice] = useState("");
-  const submitting = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
   const load = useCallback(async () => {
     setLoading(true);
     setLoadErr("");
@@ -649,6 +652,8 @@ function OrderDrawer({ id, act, busy, onClose }: { id: string; act: Act; busy: s
       setD(j);
     } catch (e) {
       setLoadErr(e instanceof Error ? e.message : "Could not load order.");
+      // Never leave stale order controls actionable after a failed refresh.
+      setD(null);
     } finally {
       setLoading(false);
     }
@@ -657,8 +662,8 @@ function OrderDrawer({ id, act, busy, onClose }: { id: string; act: Act; busy: s
     void load();
   }, [load]);
   const run = async (payload: Record<string, unknown>, msg: string) => {
-    if (submitting.current) return;
-    submitting.current = true;
+    if (submitting) return;
+    setSubmitting(true);
     setErr("");
     setLocalNotice("");
     try {
@@ -667,13 +672,13 @@ function OrderDrawer({ id, act, busy, onClose }: { id: string; act: Act; busy: s
         await load();
       }
     } finally {
-      submitting.current = false;
+      setSubmitting(false);
     }
   };
   const o = d?.order;
   return (
     <div className="ds-drawer-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <aside className="ds-drawer gz-drawer" role="dialog" aria-modal="true" aria-labelledby="gz-order" onKeyDown={(e) => e.key === "Escape" && onClose()}>
+      <aside className="ds-drawer gz-drawer" role="dialog" aria-modal="true" aria-labelledby="gz-order" aria-busy={submitting || !!busy} onKeyDown={(e) => e.key === "Escape" && onClose()}>
         <header>
           <div>
             <h2 id="gz-order">Order {o?.order_number || ""}</h2>
@@ -694,11 +699,11 @@ function OrderDrawer({ id, act, busy, onClose }: { id: string; act: Act; busy: s
           {o && (
             <>
               <div className="gz-actions">
-                {o.supplier_order_id && <button className="ds-btn sm" disabled={!!busy} onClick={() => void run({ action: "order_sync", id }, "Refreshed from Gelato.")}>{busy === "order_sync" ? "Refreshing…" : "Refresh from Gelato"}</button>}
-                {o.status === "ready" && <button className="ds-btn sm primary" disabled={!!busy} onClick={() => void run({ action: "order_submit", id }, "Submission attempted.")}>{busy === "order_submit" ? "Submitting…" : "Submit now"}</button>}
-                {!o.supplier_order_id && ["needs_review", "failed", "uncertain"].includes(o.status) && <button className="ds-btn sm primary" disabled={!!busy} onClick={() => void run({ action: "order_retry", id }, "Retried safely (existing orders are looked up first).")}>{busy === "order_retry" ? "Retrying…" : "Retry safely"}</button>}
-                {!o.supplier_order_id && o.status === "needs_review" && <button className="ds-btn sm" disabled={!!busy} onClick={() => void run({ action: "order_release", id }, "Released to the fulfillment queue.")}>{busy === "order_release" ? "Releasing…" : "Release hold"}</button>}
-                {!["cancelled", "delivered", "shipped"].includes(o.status) && <button className="ds-btn sm ghost" disabled={!!busy} onClick={() => { const reason = prompt("Reason for cancelling this supplier order (recorded in the audit log):"); if (reason) void run({ action: "order_cancel", id, reason }, "Cancellation requested."); }}>Cancel at supplier</button>}
+                {o.supplier_order_id && <button className="ds-btn sm" disabled={!!busy || submitting} onClick={() => void run({ action: "order_sync", id }, "Refreshed from Gelato.")}>{busy === "order_sync" ? "Refreshing…" : "Refresh from Gelato"}</button>}
+                {o.status === "ready" && <button className="ds-btn sm primary" disabled={!!busy || submitting} onClick={() => void run({ action: "order_submit", id }, "Submission attempted.")}>{busy === "order_submit" ? "Submitting…" : "Submit now"}</button>}
+                {!o.supplier_order_id && ["needs_review", "failed", "uncertain"].includes(o.status) && <button className="ds-btn sm primary" disabled={!!busy || submitting} onClick={() => void run({ action: "order_retry", id }, "Retried safely (existing orders are looked up first).")}>{busy === "order_retry" ? "Retrying…" : "Retry safely"}</button>}
+                {!o.supplier_order_id && o.status === "needs_review" && <button className="ds-btn sm" disabled={!!busy || submitting} onClick={() => void run({ action: "order_release", id }, "Released to the fulfillment queue.")}>{busy === "order_release" ? "Releasing…" : "Release hold"}</button>}
+                {!["cancelled", "delivered", "shipped"].includes(o.status) && <button className="ds-btn sm ghost" disabled={!!busy || submitting} onClick={() => { const reason = prompt("Reason for cancelling this supplier order (recorded in the audit log):"); if (reason) void run({ action: "order_cancel", id, reason }, "Cancellation requested."); }}>Cancel at supplier</button>}
               </div>
               {o.last_error && <Notice tone="warning">{o.last_error}</Notice>}
               <dl className="ds-dl">
