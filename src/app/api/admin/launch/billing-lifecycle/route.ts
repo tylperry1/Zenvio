@@ -169,7 +169,7 @@ export async function POST(request: NextRequest) {
         product: product.id,
         currency: "usd",
         unit_amount: amount,
-        recurring: { interval: period },
+        recurring: { interval: period === "annual" ? "year" : "month" },
         metadata: {
           zenvio_catalog_version: CATALOG_ID,
           zenvio_environment: "test",
