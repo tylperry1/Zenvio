@@ -51,34 +51,65 @@ export function webhookCoverageProblem(endpoint: ReturnType<typeof webhookEndpoi
  * v1 webhookEndpoints API returns an empty list even when the destination is
  * enabled. Prefer v2 and retain a v1 fallback for older accounts.
  */
+function safeStripeFailure(error: unknown) {
+  if (!error || typeof error !== "object") return null;
+  const value = error as {
+    type?: unknown;
+    code?: unknown;
+    statusCode?: unknown;
+    message?: unknown;
+  };
+  return {
+    type: typeof value.type === "string" ? value.type : null,
+    code: typeof value.code === "string" ? value.code : null,
+    status: typeof value.statusCode === "number" ? value.statusCode : null,
+    message: typeof value.message === "string" ? value.message.slice(0, 300) : null,
+  };
+}
+
 export async function billingWebhookReadiness() {
   try {
     const { stripeClient } = await import("./billing");
     const stripe = await stripeClient();
     let endpoints: unknown[] = [];
+    let v2Error: unknown = null;
+    let legacyError: unknown = null;
     try {
       const destinations = await stripe.v2.core.eventDestinations.list({
         limit: 100,
         include: ["webhook_endpoint.url"],
       });
       endpoints = Array.isArray(destinations.data) ? destinations.data : [];
-    } catch {
-      // Older accounts may only expose v1 webhook endpoints.
+    } catch (error) {
+      v2Error = error;
     }
     if (!endpoints.length) {
-      const legacy = await stripe.webhookEndpoints.list({ limit: 100 });
-      endpoints = Array.isArray(legacy.data) ? legacy.data : [];
+      try {
+        const legacy = await stripe.webhookEndpoints.list({ limit: 100 });
+        endpoints = Array.isArray(legacy.data) ? legacy.data : [];
+      } catch (error) {
+        legacyError = error;
+      }
     }
     const production = stripeDeploymentEnvironment() === "production";
-    return webhookEndpointReport(
-      selectWebhookEndpoint(endpoints, {
-        id: production ? LIVE_BILLING_WEBHOOK_ID : null,
-        url: production ? LIVE_BILLING_WEBHOOK_URL : null,
-        livemode: production,
-      }),
-    );
-  } catch {
-    return webhookEndpointReport(null);
+    return {
+      ...webhookEndpointReport(
+        selectWebhookEndpoint(endpoints, {
+          id: production ? LIVE_BILLING_WEBHOOK_ID : null,
+          url: production ? LIVE_BILLING_WEBHOOK_URL : null,
+          livemode: production,
+        }),
+      ),
+      lookupErrors: {
+        v2: safeStripeFailure(v2Error),
+        legacy: safeStripeFailure(legacyError),
+      },
+    };
+  } catch (error) {
+    return {
+      ...webhookEndpointReport(null),
+      lookupErrors: { client: safeStripeFailure(error), v2: null, legacy: null },
+    };
   }
 }
 
