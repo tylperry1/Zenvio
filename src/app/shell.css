@@ -12,8 +12,15 @@ body {
 .shell {
   --shell-sidebar: 256px;
   --shell-topbar: 60px;
-  /* Zero while the desktop rail is in use; phones set the real bar height. */
+  /* One source of truth for every fixed surface that must clear the phone bar. */
   --shell-bottom-nav: 0px;
+  /* Floating launcher: 14px above the bar. */
+  --shell-floating-bottom: calc(var(--shell-bottom-nav) + 14px);
+  /* First stacked layer (install card, toasts without it): 72px above the bar. */
+  --shell-stacked-bottom: calc(var(--shell-bottom-nav) + 72px);
+  /* Second stacked layer: clears the install card, which is at most 112px tall
+     above the 72px layer, plus a 12px gap. */
+  --shell-install-clearance: calc(var(--shell-bottom-nav) + 196px);
   display: grid;
   grid-template-columns: var(--shell-sidebar) minmax(0, 1fr);
   min-height: 100svh;
@@ -1511,8 +1518,8 @@ body {
 
 @media (max-width: 640px) {
   .shell {
-    /* 6px top + 52px tap target + 6px bottom + the home-indicator inset. */
-    --shell-bottom-nav: calc(64px + env(safe-area-inset-bottom));
+    /* 6px top + 52px tap target + 6px bottom + 1px border + home-indicator. */
+    --shell-bottom-nav: calc(65px + env(safe-area-inset-bottom));
   }
   .shell .shell-menu,
   .shell .shell-close,

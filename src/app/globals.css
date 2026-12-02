@@ -3700,6 +3700,11 @@ h4 {
   border-color: var(--success-border);
   box-shadow: var(--shadow);
 }
+@media (max-width: 640px) {
+  .shell .toast {
+    bottom: var(--shell-stacked-bottom, calc(var(--shell-bottom-nav, 0px) + 72px));
+  }
+}
 
 .soft-note,
 .workspace-tip {

@@ -81,6 +81,7 @@ jobs:
       - run: node tests/qa.browser.mjs
       - run: node tests/interaction-repairs.browser.mjs
       - run: node tests/mobile-assistant.browser.mjs
+      - run: node tests/mobile-fixed-surfaces.browser.mjs
       - run: node tests/staff-access.integration.mjs
       - run: node tests/smart-cards.integration.mjs
       - run: node tests/support.integration.mjs

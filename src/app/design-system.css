@@ -443,7 +443,29 @@
 @media (max-width: 640px) {
   .shell .shell-content {
     /* Bottom bar + 14px gap + 46px launcher + breathing room above it. */
-    padding-bottom: calc(var(--shell-bottom-nav, 0px) + 72px);
+    padding-bottom: var(--shell-stacked-bottom, calc(var(--shell-bottom-nav, 0px) + 72px));
+  }
+  .shell .pwa-install {
+    bottom: var(--shell-stacked-bottom, calc(var(--shell-bottom-nav, 0px) + 72px));
+  }
+  /* The install card and the assistant occupy the same corner. The card is a
+     one-time, dismissible choice; keep its close button reachable. */
+  .shell:has(.pwa-install) .as-launcher { display: none; }
+  .shell:has(.pwa-install) .shell-content {
+    padding-bottom: var(--shell-install-clearance, calc(var(--shell-bottom-nav, 0px) + 196px));
+  }
+  .shell:has(.pwa-install) .ui-toast,
+  .shell:has(.pwa-install) .toast {
+    bottom: var(--shell-install-clearance, calc(var(--shell-bottom-nav, 0px) + 196px));
+  }
+  /* Expanded keeps the compact panel's top edge: it may grow to the bar, but it
+     must not paint over the topbar or the phone navigation. */
+  .shell .sp-panel.sp-panel-expanded {
+    top: 56px;
+    right: 12px;
+    left: 12px;
+    bottom: calc(var(--shell-bottom-nav, 0px) + 12px);
+    max-height: calc(100dvh - 68px - var(--shell-bottom-nav, 0px));
   }
 }
 /* Offers & classes section switcher: match the workspace segmented tabs. */
@@ -1074,7 +1096,7 @@
   .sp-admin { padding: var(--ds-4); }
   .sp-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sp-msg { max-width: 88%; }
-  .sp-panel { top: 56px; right: 12px; left: 12px; width: auto; max-height: calc(100vh - 68px); }
+  .sp-panel { top: 56px; right: 12px; left: 12px; width: auto; max-height: calc(100dvh - 68px - var(--shell-bottom-nav, 0px)); }
   .sp-page { padding-bottom: 72px; }
   .sp-admin.has-active .sp-kpis { display: none; }
 }
