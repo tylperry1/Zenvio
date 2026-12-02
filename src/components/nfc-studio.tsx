@@ -633,7 +633,20 @@ export function NfcStudio() {
                     <p>{r.value || "—"}</p>
                     {r.type === "uri" && r.value && (
                       <div className="nfc-actions" style={{ marginTop: 8 }}>
-                        <button type="button" className="ds-btn ghost sm" onClick={() => navigator.clipboard.writeText(r.value)}>
+                        <button
+                          type="button"
+                          className="ds-btn ghost sm"
+                          onClick={async () => {
+                            setError("");
+                            setNotice("");
+                            try {
+                              await navigator.clipboard.writeText(r.value);
+                              setNotice("URL copied.");
+                            } catch {
+                              setError("Couldn’t copy the URL. Select it and copy it manually.");
+                            }
+                          }}
+                        >
                           Copy URL
                         </button>
                         <button
@@ -654,19 +667,30 @@ export function NfcStudio() {
                 <button
                   type="button"
                   className="ds-btn"
+                  disabled={busy}
                   onClick={async () => {
-                    await postJson("/api/nfc/tags", {
-                      action: "register",
-                      label: "Scanned tag",
-                      destinationUrl: lastTag.message?.records.find((r) => r.type === "uri")?.value || "",
-                      tagType: lastTag.technology || "",
-                      capacityBytes: lastTag.capacityBytes,
-                    });
-                    setNotice("Tag saved to Tag Manager.");
-                    setView("tags");
+                    if (busy) return;
+                    setBusy(true);
+                    setError("");
+                    setNotice("");
+                    try {
+                      await postJson("/api/nfc/tags", {
+                        action: "register",
+                        label: "Scanned tag",
+                        destinationUrl: lastTag.message?.records.find((r) => r.type === "uri")?.value || "",
+                        tagType: lastTag.technology || "",
+                        capacityBytes: lastTag.capacityBytes,
+                      });
+                      setNotice("Tag saved to Tag Manager.");
+                      setView("tags");
+                    } catch (e) {
+                      setError(e instanceof Error ? e.message : "Couldn’t save the tag.");
+                    } finally {
+                      setBusy(false);
+                    }
                   }}
                 >
-                  Save to Tag Manager
+                  {busy ? "Saving…" : "Save to Tag Manager"}
                 </button>
               </div>
             </div>

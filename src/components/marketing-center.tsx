@@ -129,6 +129,7 @@ function Share({ workspace }: { workspace: Workspace }) {
   const [campaign, setCampaign] = useState("");
   const [qr, setQr] = useState("");
   const [copied, setCopied] = useState("");
+  const [copyError, setCopyError] = useState("");
   const base = `${origin}/book/${workspace.profile.slug}${event ? `/${event}` : ""}`;
   const src = source === "custom" ? custom.trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, "-").slice(0, 40) : source;
   const link = useMemo(() => {
@@ -153,9 +154,12 @@ function Share({ workspace }: { workspace: Workspace }) {
   }, [qrLink]);
 
   async function copy(id: string, text: string) {
+    setCopyError("");
     if (await copyText(text)) {
       setCopied(id);
       setTimeout(() => setCopied(""), 1600);
+    } else {
+      setCopyError("Couldn’t copy automatically. Select the code and copy it manually.");
     }
   }
   async function downloadPng() {
@@ -178,6 +182,11 @@ function Share({ workspace }: { workspace: Workspace }) {
 
   return (
     <div className="mkc-grid">
+      {copyError && (
+        <div style={{ gridColumn: "1 / -1" }}>
+          <Notice tone="danger">{copyError}</Notice>
+        </div>
+      )}
       <Panel title="Tracked booking link" description="Add a source so you can see which channels bring bookings. Visitors see your normal booking page.">
         <div className="mkc-form">
           <label className="ds-field">
@@ -225,10 +234,13 @@ function Share({ workspace }: { workspace: Workspace }) {
               title={workspace.profile.name}
               text={event ? `Book a time for ${events.find((e) => e.slug === event)?.title || "this appointment"} with ${workspace.profile.name}` : `Book a time with ${workspace.profile.name}`}
               copiedMessage="Tracked booking link copied."
-              onResult={(result) => {
+              onResult={(result, message) => {
+                setCopyError("");
                 if (result === "copied") {
                   setCopied("link");
                   setTimeout(() => setCopied(""), 1600);
+                } else if (result === "unavailable") {
+                  setCopyError(message || "Couldn’t copy automatically. Select the link and copy it.");
                 }
               }}
             />
@@ -612,7 +624,20 @@ function ReviewsTab() {
             </header>
             <div className="ds-drawer-body">
               <code className="mkc-share-link">{shareLink.link}</code>
-              <button className="ds-btn primary" onClick={() => void copyText(shareLink.link).then((ok) => ok && setNotice("Review link copied."))}>
+              <button
+                className="ds-btn primary"
+                onClick={() =>
+                  void copyText(shareLink.link).then((ok) => {
+                    if (ok) {
+                      setError("");
+                      setNotice("Review link copied.");
+                    } else {
+                      setNotice("");
+                      setError("Couldn’t copy automatically. Select the link and copy it.");
+                    }
+                  })
+                }
+              >
                 Copy link
               </button>
             </div>

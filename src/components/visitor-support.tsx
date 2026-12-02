@@ -225,10 +225,19 @@ export function VisitorChat({ compact = false, signedIn = false }: { compact?: b
           <button
             type="button"
             className="ds-btn ghost sm"
+            disabled={busy}
             onClick={async () => {
               if (!window.confirm("Start a new conversation? You can still reach this one from the link in your email.")) return;
-              await post({ action: "leave" }).catch(() => {});
-              await load();
+              setBusy(true);
+              setError("");
+              try {
+                await post({ action: "leave" });
+                await load();
+              } catch (e) {
+                setError(e instanceof Error ? e.message : "Couldn’t start a new conversation.");
+              } finally {
+                setBusy(false);
+              }
             }}
           >
             New conversation

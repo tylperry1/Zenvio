@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge, EmptyState, Kpi, Notice, PageHeader, Panel, Segmented, formatDate, relativeTime, usd, type Tone } from "./ds";
 import { Icon } from "./icons";
 import { FILE_TYPES } from "@/lib/studio/design";
@@ -95,8 +95,8 @@ export function AdminGelato({ master }: { master: boolean }) {
   const load = useCallback(async () => {
     try {
       const r = await fetch("/api/admin/gelato", { cache: "no-store" });
-      const d = await r.json();
-      if (!r.ok) throw Error(d.error);
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw Error(typeof d.error === "string" ? d.error : "Could not load Gelato.");
       setData(d);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load Gelato.");
@@ -107,19 +107,21 @@ export function AdminGelato({ master }: { master: boolean }) {
   }, [load]);
 
   const act = useCallback(
-    async (payload: Record<string, unknown>, success?: string) => {
+    async (payload: Record<string, unknown>, success?: string, onError?: (message: string) => void) => {
       setBusy(String(payload.action));
       setError("");
       setNotice("");
       try {
         const r = await fetch("/api/admin/gelato", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-        const d = await r.json();
-        if (!r.ok) throw Error(d.error);
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw Error(typeof d.error === "string" ? d.error : "Action failed.");
         if (success) setNotice(success);
         void load();
         return d;
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Action failed.");
+        const message = e instanceof Error ? e.message : "Action failed.";
+        setError(message);
+        onError?.(message);
         return null;
       } finally {
         setBusy("");
@@ -179,12 +181,13 @@ export function AdminGelato({ master }: { master: boolean }) {
   );
 }
 
-type Act = (payload: Record<string, unknown>, success?: string) => Promise<Record<string, unknown> | null>;
+type Act = (payload: Record<string, unknown>, success?: string, onError?: (message: string) => void) => Promise<Record<string, unknown> | null>;
 
 function Overview({ data, master, busy, act }: { data: Dashboard; master: boolean; busy: string; act: Act }) {
   const i = data.integration, k = data.kpis, f = data.finance;
   const [webhook, setWebhook] = useState("");
   const [live, setLive] = useState(false);
+  const [liveErr, setLiveErr] = useState("");
   const [checks, setChecks] = useState<boolean[]>([false, false, false, false]);
   const rule = data.supplierRule;
   const [ruleForm, setRuleForm] = useState({ markup: pct(rule?.markup_bps ?? 6000), margin: pct(rule?.min_margin_bps ?? 0), profit: dollars(rule?.min_profit_cents ?? 300), subscriber: pct(rule?.subscriber_discount_bps ?? 0) });
@@ -214,7 +217,7 @@ function Overview({ data, master, busy, act }: { data: Dashboard; master: boolea
         <Panel title="Controls" description={master ? "Changes are audited." : "Only the master admin can enable Gelato or live fulfillment."}>
           <div className="gz-controls">
             <Toggle label="Gelato integration" detail="Makes published Gelato listings visible in the storefront." on={i.enabled} disabled={!master || !!busy} onChange={(v) => void act({ action: "settings", enabled: v }, v ? "Gelato enabled." : "Gelato disabled. Listings are hidden and fulfillment is off.")} />
-            <Toggle label="Live fulfillment" detail="Allows purchases and automatic order submission after payment." on={i.fulfillment_enabled} disabled={!master || !!busy || !i.enabled} onChange={(v) => (v ? setLive(true) : void act({ action: "settings", fulfillmentEnabled: false }, "Live fulfillment disabled."))} />
+            <Toggle label="Live fulfillment" detail="Allows purchases and automatic order submission after payment." on={i.fulfillment_enabled} disabled={!master || !!busy || !i.enabled} onChange={(v) => { setLiveErr(""); if (v) setLive(true); else void act({ action: "settings", fulfillmentEnabled: false }, "Live fulfillment disabled."); }} />
             <Toggle label="Pause fulfillment" detail="Holds paid orders in the queue without submitting them." on={i.fulfillment_paused} disabled={!!busy} onChange={(v) => void act({ action: "settings", fulfillmentPaused: v }, v ? "Fulfillment paused. Paid orders are held." : "Fulfillment resumed.")} />
             {!data.checkoutEnabled && <Notice tone="warning">Marketplace checkout is closed in Marketplace settings, so no purchases can be made yet.</Notice>}
           </div>
@@ -269,10 +272,11 @@ function Overview({ data, master, busy, act }: { data: Dashboard; master: boolea
                   {t}
                 </label>
               ))}
+              {liveErr && <Notice tone="danger">{liveErr}</Notice>}
             </div>
             <footer className="ds-drawer-footer">
-              <button className="ds-btn ghost" onClick={() => setLive(false)}>Cancel</button>
-              <button className="ds-btn primary" disabled={!checks.every(Boolean) || !!busy} onClick={async () => { if (await act({ action: "settings", fulfillmentEnabled: true, confirmLive: true }, "Live fulfillment enabled.")) setLive(false); }}>Enable live fulfillment</button>
+              <button className="ds-btn ghost" disabled={!!busy} onClick={() => setLive(false)}>Cancel</button>
+              <button className="ds-btn primary" disabled={!checks.every(Boolean) || !!busy} onClick={async () => { setLiveErr(""); if (await act({ action: "settings", fulfillmentEnabled: true, confirmLive: true }, "Live fulfillment enabled.", setLiveErr)) setLive(false); }}>{busy === "settings" ? "Enabling…" : "Enable live fulfillment"}</button>
             </footer>
           </aside>
         </div>
@@ -418,14 +422,22 @@ function ProductDrawer({ id, categories, act, busy, onClose }: { id: string; cat
   const [areas, setAreas] = useState<AreaForm[]>([]);
   const [imgVersion, setImgVersion] = useState(0);
   const [err, setErr] = useState("");
+  const [localNotice, setLocalNotice] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const submitting = useRef(false);
   const load = useCallback(async () => {
-    const r = await fetch(`/api/admin/gelato?product=${id}`, { cache: "no-store" });
-    const j = await r.json();
-    if (!r.ok) return setErr(j.error);
-    setD(j);
-    const p = j.product;
-    setForm({ title: p.title, description: p.description, category: p.category, featured: p.featured, minimumQuantity: p.minimum_quantity, leadTime: p.lead_time, markup: pct(p.markup_bps), margin: pct(p.min_margin_bps), profit: dollars(p.min_profit_cents), minRetail: dollars(p.min_retail_cents), studioEnabled: p.studio_enabled, syncEnabled: p.sync_enabled, shippingEstimate: p.shipping_estimate, artworkRequirements: p.artwork_requirements });
-    setAreas((p.print_areas || []).map((a: Record<string, unknown>) => Object.fromEntries(Object.entries(a).map(([k, v]) => [k, String(v)])) as AreaForm));
+    try {
+      const r = await fetch(`/api/admin/gelato?product=${id}`, { cache: "no-store" });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw Error(typeof j.error === "string" ? j.error : "Could not load product.");
+      setD(j);
+      const p = j.product;
+      setForm({ title: p.title, description: p.description, category: p.category, featured: p.featured, minimumQuantity: p.minimum_quantity, leadTime: p.lead_time, markup: pct(p.markup_bps), margin: pct(p.min_margin_bps), profit: dollars(p.min_profit_cents), minRetail: dollars(p.min_retail_cents), studioEnabled: p.studio_enabled, syncEnabled: p.sync_enabled, shippingEstimate: p.shipping_estimate, artworkRequirements: p.artwork_requirements });
+      setAreas((p.print_areas || []).map((a: Record<string, unknown>) => Object.fromEntries(Object.entries(a).map(([k, v]) => [k, String(v)])) as AreaForm));
+      setErr("");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not load product.");
+    }
   }, [id]);
   useEffect(() => {
     void load();
@@ -433,10 +445,21 @@ function ProductDrawer({ id, categories, act, busy, onClose }: { id: string; cat
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [load, onClose]);
-  const run = async (payload: Record<string, unknown>, msg: string) => {
-    const r = await act(payload, msg);
-    if (r) await load();
-    return r;
+  const run = async (payload: Record<string, unknown>, msg: string, announce = true) => {
+    if (submitting.current) return null;
+    submitting.current = true;
+    setErr("");
+    setLocalNotice("");
+    try {
+      const r = await act(payload, msg, setErr);
+      if (r) {
+        if (announce) setLocalNotice(msg);
+        await load();
+      }
+      return r;
+    } finally {
+      submitting.current = false;
+    }
   };
   const p = d?.product;
   return (
@@ -450,7 +473,7 @@ function ProductDrawer({ id, categories, act, busy, onClose }: { id: string; cat
           <button className="ds-btn sm ghost" onClick={onClose} aria-label="Close" autoFocus><Icon name="close" size={16} /></button>
         </header>
         <div className="ds-drawer-body">
-          {err && <Notice tone="danger">{err}</Notice>}
+          {(err || localNotice) && <div style={{ position: "sticky", top: 0, zIndex: 3 }}>{err ? <Notice tone="danger">{err}</Notice> : <Notice tone="success">{localNotice}</Notice>}</div>}
           {p && (
             <>
               <div className="gz-actions">
@@ -464,9 +487,9 @@ function ProductDrawer({ id, categories, act, busy, onClose }: { id: string; cat
               {p.sync_error && <Notice tone="warning">Last sync: {p.sync_error}</Notice>}
               <section className="gz-image">
                 {p.has_image || imgVersion ? <img src={`/api/admin/marketplace/image?product=${p.product_id}&v=${imgVersion}`} alt="" /> : <span>No product photo</span>}
-                <label className="ds-btn sm">
-                  Upload photo
-                  <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; const r = await fetch(`/api/admin/marketplace/image?product=${p.product_id}`, { method: "POST", body: f }); const j = await r.json(); if (!r.ok) setErr(j.error); else setImgVersion(Date.now()); }} />
+                <label className="ds-btn sm" aria-disabled={uploading}>
+                  {uploading ? "Uploading…" : "Upload photo"}
+                  <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={uploading} onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; setUploading(true); setErr(""); try { const r = await fetch(`/api/admin/marketplace/image?product=${p.product_id}`, { method: "POST", body: f }); const j = await r.json().catch(() => ({})); if (!r.ok) throw Error(typeof j.error === "string" ? j.error : "Photo upload failed."); setImgVersion(Date.now()); } catch (uploadError) { setErr(uploadError instanceof Error ? uploadError.message : "Photo upload failed."); } finally { setUploading(false); } }} />
                 </label>
               </section>
               <form className="gz-form" onSubmit={(e) => { e.preventDefault(); void run({ action: "product_update", id, title: form.title, description: form.description, category: form.category, featured: form.featured, minimumQuantity: Number(form.minimumQuantity), leadTime: form.leadTime, markupBps: toBps(form.markup), minMarginBps: toBps(form.margin), minProfitCents: toCents(form.profit), minRetailCents: toCents(form.minRetail), studioEnabled: form.studioEnabled, syncEnabled: form.syncEnabled, shippingEstimate: form.shippingEstimate, artworkRequirements: form.artworkRequirements, printAreas: areas.map((a) => ({ ...a, width_mm: Number(a.width_mm), height_mm: Number(a.height_mm), bleed_mm: Number(a.bleed_mm || 0), safe_mm: Number(a.safe_mm || 0), min_dpi: Number(a.min_dpi || 150) })) }, "Product saved."); }}>
@@ -526,9 +549,7 @@ function ProductDrawer({ id, categories, act, busy, onClose }: { id: string; cat
                           <td>{v.unit_cost_cents === null ? "—" : usd(v.unit_cost_cents)}</td>
                           <td>{v.retail_price_cents === null ? "—" : usd(v.retail_price_cents)}{v.violation && <small className="gz-sub bad">{v.violation}</small>}</td>
                           <td>
-                            <form onSubmit={(e) => { e.preventDefault(); const val = String(new FormData(e.currentTarget).get("retail") || ""); void run({ action: "variant_update", id: v.id, enabled: v.enabled, retailCents: toCents(val) }, "Retail price saved."); }}>
-                              <input name="retail" type="number" min={0.01} step="0.01" defaultValue={dollars(v.retail_cents)} placeholder="Rule" aria-label={`Retail override for ${v.label}`} className="gz-mini" />
-                            </form>
+                            <VariantRetailForm variant={v} onSave={(payload) => run(payload, "Retail price saved.", false)} busy={busy} />
                           </td>
                         </tr>
                       ))}
@@ -542,6 +563,42 @@ function ProductDrawer({ id, categories, act, busy, onClose }: { id: string; cat
         </div>
       </aside>
     </div>
+  );
+}
+
+function VariantRetailForm({ variant, onSave, busy }: { variant: Record<string, any>; onSave: (payload: Record<string, unknown>) => Promise<Record<string, unknown> | null>; busy: string }) {
+  const [value, setValue] = useState(dollars(variant.retail_cents));
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
+  useEffect(() => {
+    setValue(dollars(variant.retail_cents));
+  }, [variant.retail_cents]);
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (saving) return;
+    const cents = toCents(value);
+    if (cents !== null && (!Number.isFinite(cents) || cents < 1)) {
+      setMessage({ tone: "danger", text: "Enter at least $0.01, or leave blank to use the rule." });
+      return;
+    }
+    setSaving(true);
+    setMessage(null);
+    try {
+      const saved = await onSave({ action: "variant_update", id: variant.id, enabled: variant.enabled, retailCents: cents });
+      if (saved) setMessage({ tone: "success", text: "Retail price saved." });
+      else setMessage({ tone: "danger", text: "Retail price could not be saved." });
+    } catch (error) {
+      setMessage({ tone: "danger", text: error instanceof Error ? error.message : "Retail price could not be saved." });
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <form onSubmit={submit} aria-busy={saving || !!busy}>
+      <input value={value} onChange={(e) => { setValue(e.target.value); setMessage(null); }} type="number" min={0.01} step="0.01" placeholder="Rule" aria-label={`Retail override for ${variant.label}`} className="gz-mini" disabled={saving || !!busy} />
+      <button className="ds-btn sm" type="submit" disabled={saving || !!busy}>{saving ? "Saving…" : "Save"}</button>
+      {message && <small className={message.tone === "danger" ? "gz-sub bad" : "gz-sub"} role={message.tone === "danger" ? "alert" : "status"}>{message.text}</small>}
+    </form>
   );
 }
 
@@ -577,15 +634,41 @@ function Orders({ data, open }: { data: Dashboard; open: (id: string) => void })
 
 function OrderDrawer({ id, act, busy, onClose }: { id: string; act: Act; busy: string; onClose: () => void }) {
   const [d, setD] = useState<null | { order: Record<string, any>; items: Record<string, any>[]; events: Record<string, any>[]; shipments: Record<string, any>[] }>(null);
+  const [loadErr, setLoadErr] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState("");
+  const [localNotice, setLocalNotice] = useState("");
+  const submitting = useRef(false);
   const load = useCallback(async () => {
-    const r = await fetch(`/api/admin/gelato?order=${id}`, { cache: "no-store" });
-    if (r.ok) setD(await r.json());
+    setLoading(true);
+    setLoadErr("");
+    try {
+      const r = await fetch(`/api/admin/gelato?order=${id}`, { cache: "no-store" });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw Error(typeof j.error === "string" ? j.error : "Could not load order.");
+      setD(j);
+    } catch (e) {
+      setLoadErr(e instanceof Error ? e.message : "Could not load order.");
+    } finally {
+      setLoading(false);
+    }
   }, [id]);
   useEffect(() => {
     void load();
   }, [load]);
   const run = async (payload: Record<string, unknown>, msg: string) => {
-    if (await act(payload, msg)) await load();
+    if (submitting.current) return;
+    submitting.current = true;
+    setErr("");
+    setLocalNotice("");
+    try {
+      if (await act(payload, msg, setErr)) {
+        setLocalNotice(msg);
+        await load();
+      }
+    } finally {
+      submitting.current = false;
+    }
   };
   const o = d?.order;
   return (
@@ -594,54 +677,65 @@ function OrderDrawer({ id, act, busy, onClose }: { id: string; act: Act; busy: s
         <header>
           <div>
             <h2 id="gz-order">Order {o?.order_number || ""}</h2>
-            <p>{o ? `${o.customer_name} · ${o.customer_email}` : "Loading…"}</p>
+            <p>{loadErr ? "Order unavailable" : o ? `${o.customer_name} · ${o.customer_email}` : "Loading…"}</p>
           </div>
           <button className="ds-btn sm ghost" onClick={onClose} aria-label="Close" autoFocus><Icon name="close" size={16} /></button>
         </header>
-        {o && (
-          <div className="ds-drawer-body">
-            <div className="gz-actions">
-              {o.supplier_order_id && <button className="ds-btn sm" disabled={!!busy} onClick={() => void run({ action: "order_sync", id }, "Refreshed from Gelato.")}>Refresh from Gelato</button>}
-              {o.status === "ready" && <button className="ds-btn sm primary" disabled={!!busy} onClick={() => void run({ action: "order_submit", id }, "Submission attempted.")}>Submit now</button>}
-              {!o.supplier_order_id && ["needs_review", "failed", "uncertain"].includes(o.status) && <button className="ds-btn sm primary" disabled={!!busy} onClick={() => void run({ action: "order_retry", id }, "Retried safely (existing orders are looked up first).")}>Retry safely</button>}
-              {!o.supplier_order_id && o.status === "needs_review" && <button className="ds-btn sm" disabled={!!busy} onClick={() => void run({ action: "order_release", id }, "Released to the fulfillment queue.")}>Release hold</button>}
-              {!["cancelled", "delivered", "shipped"].includes(o.status) && <button className="ds-btn sm ghost" disabled={!!busy} onClick={() => { const reason = prompt("Reason for cancelling this supplier order (recorded in the audit log):"); if (reason) void run({ action: "order_cancel", id, reason }, "Cancellation requested."); }}>Cancel at supplier</button>}
-            </div>
-            {o.last_error && <Notice tone="warning">{o.last_error}</Notice>}
-            <dl className="ds-dl">
-              <div><dt>Zenvio status</dt><dd><Badge tone={orderTone(o.status)}>{o.status.replaceAll("_", " ")}</Badge></dd></div>
-              <div><dt>Gelato order</dt><dd>{o.supplier_order_id || "Not created"}{o.supplier_status ? ` · ${o.supplier_status}` : ""}</dd></div>
-              <div><dt>Reference</dt><dd><code className="gz-uid">{o.reference_id}</code></dd></div>
-              <div><dt>Payment</dt><dd>{o.payment_status.replaceAll("_", " ")} · {usd(o.total_cents)}</dd></div>
-              <div><dt>Supplier cost</dt><dd>{o.supplier_cost_cents === null ? "—" : usd(o.supplier_cost_cents)} + {o.supplier_shipping_cents === null ? "—" : usd(o.supplier_shipping_cents)} shipping</dd></div>
-              <div><dt>Attempts</dt><dd>{o.attempts}{o.next_attempt_at ? ` · next ${formatDate(o.next_attempt_at, { timeStyle: "short", dateStyle: "short" })}` : ""}</dd></div>
-            </dl>
-            <section>
-              <h3>Items</h3>
-              <ul className="gz-list">
-                {d.items.map((it) => (
-                  <li key={it.id}>
-                    <b>{it.title}</b> × {it.quantity} · {usd(it.price_cents)} each{it.cost_cents !== null ? ` (cost ${usd(it.cost_cents)})` : ""}
-                    {it.supplier_variant_uid && <small className="gz-sub"><code className="gz-uid">{it.supplier_variant_uid}</code></small>}
-                    {(it.print_files || []).map((f: { proofId: string; area: string; fileType: string }) => (
-                      <a key={f.proofId} href={`/api/marketplace/studio/proof?id=${f.proofId}&admin=1`} target="_blank" rel="noreferrer">Print file: {f.area} ({f.fileType})</a>
-                    ))}
-                  </li>
-                ))}
-              </ul>
-            </section>
-            {d.shipments.length > 0 && (
+        <div className="ds-drawer-body">
+          {loadErr && (
+            <Notice tone="danger">
+              {loadErr}{" "}
+              <button className="ds-btn sm" disabled={loading} onClick={() => void load()}>{loading ? "Retrying…" : "Retry"}</button>
+            </Notice>
+          )}
+          {err && <Notice tone="danger">{err}</Notice>}
+          {localNotice && <Notice tone="success">{localNotice}</Notice>}
+          {!o && !loadErr && <p className="gz-sub">Loading order…</p>}
+          {o && (
+            <>
+              <div className="gz-actions">
+                {o.supplier_order_id && <button className="ds-btn sm" disabled={!!busy} onClick={() => void run({ action: "order_sync", id }, "Refreshed from Gelato.")}>{busy === "order_sync" ? "Refreshing…" : "Refresh from Gelato"}</button>}
+                {o.status === "ready" && <button className="ds-btn sm primary" disabled={!!busy} onClick={() => void run({ action: "order_submit", id }, "Submission attempted.")}>{busy === "order_submit" ? "Submitting…" : "Submit now"}</button>}
+                {!o.supplier_order_id && ["needs_review", "failed", "uncertain"].includes(o.status) && <button className="ds-btn sm primary" disabled={!!busy} onClick={() => void run({ action: "order_retry", id }, "Retried safely (existing orders are looked up first).")}>{busy === "order_retry" ? "Retrying…" : "Retry safely"}</button>}
+                {!o.supplier_order_id && o.status === "needs_review" && <button className="ds-btn sm" disabled={!!busy} onClick={() => void run({ action: "order_release", id }, "Released to the fulfillment queue.")}>{busy === "order_release" ? "Releasing…" : "Release hold"}</button>}
+                {!["cancelled", "delivered", "shipped"].includes(o.status) && <button className="ds-btn sm ghost" disabled={!!busy} onClick={() => { const reason = prompt("Reason for cancelling this supplier order (recorded in the audit log):"); if (reason) void run({ action: "order_cancel", id, reason }, "Cancellation requested."); }}>Cancel at supplier</button>}
+              </div>
+              {o.last_error && <Notice tone="warning">{o.last_error}</Notice>}
+              <dl className="ds-dl">
+                <div><dt>Zenvio status</dt><dd><Badge tone={orderTone(o.status)}>{o.status.replaceAll("_", " ")}</Badge></dd></div>
+                <div><dt>Gelato order</dt><dd>{o.supplier_order_id || "Not created"}{o.supplier_status ? ` · ${o.supplier_status}` : ""}</dd></div>
+                <div><dt>Reference</dt><dd><code className="gz-uid">{o.reference_id}</code></dd></div>
+                <div><dt>Payment</dt><dd>{o.payment_status.replaceAll("_", " ")} · {usd(o.total_cents)}</dd></div>
+                <div><dt>Supplier cost</dt><dd>{o.supplier_cost_cents === null ? "—" : usd(o.supplier_cost_cents)} + {o.supplier_shipping_cents === null ? "—" : usd(o.supplier_shipping_cents)} shipping</dd></div>
+                <div><dt>Attempts</dt><dd>{o.attempts}{o.next_attempt_at ? ` · next ${formatDate(o.next_attempt_at, { timeStyle: "short", dateStyle: "short" })}` : ""}</dd></div>
+              </dl>
               <section>
-                <h3>Shipments</h3>
-                <ul className="gz-list">{d.shipments.map((s) => <li key={s.tracking_code}>{s.carrier} · {s.tracking_url ? <a href={s.tracking_url} target="_blank" rel="noopener noreferrer">{s.tracking_code}</a> : s.tracking_code} · {s.status}</li>)}</ul>
+                <h3>Items</h3>
+                <ul className="gz-list">
+                  {d.items.map((it) => (
+                    <li key={it.id}>
+                      <b>{it.title}</b> × {it.quantity} · {usd(it.price_cents)} each{it.cost_cents !== null ? ` (cost ${usd(it.cost_cents)})` : ""}
+                      {it.supplier_variant_uid && <small className="gz-sub"><code className="gz-uid">{it.supplier_variant_uid}</code></small>}
+                      {(it.print_files || []).map((f: { proofId: string; area: string; fileType: string }) => (
+                        <a key={f.proofId} href={`/api/marketplace/studio/proof?id=${f.proofId}&admin=1`} target="_blank" rel="noreferrer">Print file: {f.area} ({f.fileType})</a>
+                      ))}
+                    </li>
+                  ))}
+                </ul>
               </section>
-            )}
-            <section>
-              <h3>Fulfillment log</h3>
-              <ol className="gz-timeline">{d.events.map((e, n) => <li key={n}><b>{String(e.action).replaceAll("_", " ")}</b> <small>{formatDate(e.created_at, { dateStyle: "short", timeStyle: "short" })}</small>{e.detail && <p>{e.detail}</p>}</li>)}</ol>
-            </section>
-          </div>
-        )}
+              {d.shipments.length > 0 && (
+                <section>
+                  <h3>Shipments</h3>
+                  <ul className="gz-list">{d.shipments.map((s) => <li key={s.tracking_code}>{s.carrier} · {s.tracking_url ? <a href={s.tracking_url} target="_blank" rel="noopener noreferrer">{s.tracking_code}</a> : s.tracking_code} · {s.status}</li>)}</ul>
+                </section>
+              )}
+              <section>
+                <h3>Fulfillment log</h3>
+                <ol className="gz-timeline">{d.events.map((e, n) => <li key={n}><b>{String(e.action).replaceAll("_", " ")}</b> <small>{formatDate(e.created_at, { dateStyle: "short", timeStyle: "short" })}</small>{e.detail && <p>{e.detail}</p>}</li>)}</ol>
+              </section>
+            </>
+          )}
+        </div>
       </aside>
     </div>
   );

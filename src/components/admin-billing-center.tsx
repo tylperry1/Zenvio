@@ -500,6 +500,7 @@ export function AdminBillingCenter({ section: requestedSection }: { section: Bil
           >
             <form
               className="bc-form"
+              aria-busy={busy}
               onSubmit={(e) => {
                 e.preventDefault();
                 const f = new FormData(e.currentTarget);
@@ -572,9 +573,12 @@ export function AdminBillingCenter({ section: requestedSection }: { section: Bil
               <Field label="Reason" htmlFor="bc-coupon-reason">
                 <input id="bc-coupon-reason" name="reason" className="bc-input" minLength={5} maxLength={500} required />
               </Field>
+              {(error || message) && (
+                <Notice tone={error ? "danger" : "success"}>{error || message}</Notice>
+              )}
               <FormActions>
                 <button type="submit" className="ds-btn primary" disabled={busy}>
-                  Create &amp; sync to Stripe
+                  {busy ? "Creating…" : "Create & sync to Stripe"}
                 </button>
               </FormActions>
             </form>

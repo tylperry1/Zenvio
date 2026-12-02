@@ -128,7 +128,9 @@ export function AdminUsersActivity() {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [detailLoading, setDetailLoading] = useState<string | null>(null);
   const [revoke, setRevoke] = useState<Detail["user"] | null>(null);
+  const [revokeError, setRevokeError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
   const [revision, setRevision] = useState(0);
   const query = useDebounced(search);
 
@@ -161,9 +163,45 @@ export function AdminUsersActivity() {
     }
   }
 
+  async function exportCsv() {
+    setExportBusy(true);
+    setError("");
+    try {
+      const r = await fetch(`/api/admin/activity?view=csv&status=${status}&search=${encodeURIComponent(query)}`, { cache: "no-store" });
+      if (!r.ok) {
+        const text = await r.text();
+        let message = "Unable to export users.";
+        try {
+          const parsed = JSON.parse(text) as { error?: unknown };
+          if (typeof parsed.error === "string" && parsed.error) message = parsed.error;
+        } catch {
+          if (text.trim()) message = text.trim().slice(0, 300);
+        }
+        throw new Error(message);
+      }
+      const blob = await r.blob();
+      const disposition = r.headers.get("content-disposition") || "";
+      const name = /filename="?([^";]+)"?/i.exec(disposition)?.[1] || "zenvio-users.csv";
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setNotice("User CSV exported.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to export users.");
+    } finally {
+      setExportBusy(false);
+    }
+  }
+
   async function revokeSessions(reason: string) {
     if (!revoke) return;
     setBusy(true);
+    setRevokeError("");
     try {
       const r = await fetch("/api/admin/operations", {
         method: "POST",
@@ -173,11 +211,12 @@ export function AdminUsersActivity() {
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || "Unable to sign out this user.");
       setNotice(`${revoke.name} was signed out of all devices.`);
+      setRevokeError("");
       setRevoke(null);
       setDetail(null);
       setRevision((v) => v + 1);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to sign out this user.");
+      setRevokeError(e instanceof Error ? e.message : "Unable to sign out this user.");
     } finally {
       setBusy(false);
     }
@@ -259,9 +298,9 @@ export function AdminUsersActivity() {
         title="Users"
         description="Every Zenvio account. Select a row for details and session controls."
         actions={
-          <a className="ds-btn sm" href={`/api/admin/activity?view=csv&status=${status}&search=${encodeURIComponent(query)}`} download>
-            <Icon name="download" size={14} /> Export CSV
-          </a>
+          <button className="ds-btn sm" disabled={exportBusy} onClick={() => void exportCsv()}>
+            <Icon name="download" size={14} /> {exportBusy ? "Exporting…" : "Export CSV"}
+          </button>
         }
       >
         <div className="ds-toolbar">
@@ -431,7 +470,10 @@ export function AdminUsersActivity() {
                 className="ds-btn danger"
                 disabled={!detail.user.open_sessions || ((detail.user.master || detail.user.staff) && !data?.isMaster)}
                 title={(detail.user.master || detail.user.staff) && !data?.isMaster ? "Only the master admin can sign out Zenvio admin accounts" : undefined}
-                onClick={() => setRevoke(detail.user)}
+                onClick={() => {
+                  setRevokeError("");
+                  setRevoke(detail.user);
+                }}
               >
                 <Icon name="logout" size={14} /> Sign out everywhere
               </button>
@@ -441,7 +483,14 @@ export function AdminUsersActivity() {
       )}
 
       {revoke && (
-        <Modal title={`Sign ${revoke.name} out everywhere?`} onClose={() => !busy && setRevoke(null)}>
+        <Modal
+          title={`Sign ${revoke.name} out everywhere?`}
+          onClose={() => {
+            if (busy) return;
+            setRevokeError("");
+            setRevoke(null);
+          }}
+        >
           <form
             className="ua-revoke"
             onSubmit={(e) => {
@@ -450,12 +499,21 @@ export function AdminUsersActivity() {
             }}
           >
             <p>All {revoke.open_sessions} active session{revoke.open_sessions === 1 ? "" : "s"} end immediately. They can sign in again with their password. Their data is not changed.</p>
+            {revokeError && <Notice tone="danger">{revokeError}</Notice>}
             <label className="ds-field">
               Reason (recorded in the audit log)
               <textarea name="reason" required minLength={5} maxLength={500} rows={3} placeholder="e.g. Customer reported a lost laptop" />
             </label>
             <div className="ua-revoke-actions">
-              <button type="button" className="ds-btn" onClick={() => setRevoke(null)} disabled={busy}>
+              <button
+                type="button"
+                className="ds-btn"
+                onClick={() => {
+                  setRevokeError("");
+                  setRevoke(null);
+                }}
+                disabled={busy}
+              >
                 Cancel
               </button>
               <button className="ds-btn danger" disabled={busy}>

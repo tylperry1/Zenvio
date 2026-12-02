@@ -590,9 +590,17 @@ function ConversationList({ items, active, onOpen }: { items: Ticket[]; active?:
 
 function useCustomerTickets(active = true, interval = 20000) {
   const [data, setData] = useState<{ tickets: Ticket[]; online: boolean } | null>(null);
+  const [error, setError] = useState("");
   const load = useCallback(async () => {
-    const r = await fetch("/api/support", { cache: "no-store" });
-    if (r.ok) setData(await r.json());
+    try {
+      const r = await fetch("/api/support", { cache: "no-store" });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "We couldn’t load your conversations.");
+      setData(d);
+      setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "We couldn’t load your conversations.");
+    }
   }, []);
   useEffect(() => {
     if (active) void load();
@@ -603,13 +611,13 @@ function useCustomerTickets(active = true, interval = 20000) {
     window.addEventListener("zenvio:support-read", refresh);
     return () => window.removeEventListener("zenvio:support-read", refresh);
   }, [load]);
-  return { data, load, unread: data?.tickets.reduce((n, t) => n + t.unread, 0) || 0 };
+  return { data, error, load, unread: data?.tickets.reduce((n, t) => n + t.unread, 0) || 0 };
 }
 
 function CustomerSupport() {
   const [version, setVersion] = useState(0);
   const [liveOk, setLiveOk] = useState(true);
-  const { data, load } = useCustomerTickets(true, liveOk ? 60000 : 20000);
+  const { data, error, load } = useCustomerTickets(true, liveOk ? 60000 : 20000);
   const live = useLive("/api/support/stream", () => {
     void load();
     setVersion((v) => v + 1);
@@ -657,12 +665,20 @@ function CustomerSupport() {
       <Availability online={data ? data.online : null} />
       <div className={`sp-layout ${composing || active ? "show-detail" : ""}`}>
         <section className="sp-side" aria-label="Your conversations">
-          {!data ? (
+          {error && (
+            <Notice tone="danger">
+              {error}{" "}
+              <button type="button" className="ds-btn ghost sm" onClick={() => void load()}>
+                Retry
+              </button>
+            </Notice>
+          )}
+          {!data && !error ? (
             <div className="sp-list-loading">
               <Skeleton height={56} />
               <Skeleton height={56} />
             </div>
-          ) : list.length ? (
+          ) : !data ? null : list.length ? (
             <ConversationList items={list} active={active} onOpen={open} />
           ) : (
             <EmptyState icon="message" title="No conversations yet">

@@ -66,6 +66,8 @@ export function AdminTeam() {
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [removing, setRemoving] = useState<Member | null>(null);
+  const [modalError, setModalError] = useState("");
+  const [removeError, setRemoveError] = useState("");
 
   async function load() {
     const r = await fetch("/api/admin/team", { cache: "no-store" });
@@ -77,7 +79,7 @@ export function AdminTeam() {
     load().catch((e) => setError(e.message));
   }, []);
 
-  async function act(input: Record<string, unknown>) {
+  async function act(input: Record<string, unknown>, onError?: (message: string) => void) {
     setBusy(true);
     setError("");
     setNotice("");
@@ -93,7 +95,9 @@ export function AdminTeam() {
       await load();
       return true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to save.");
+      const message = e instanceof Error ? e.message : "Unable to save.";
+      setError(message);
+      onError?.(message);
       return false;
     } finally {
       setBusy(false);
@@ -112,9 +116,10 @@ export function AdminTeam() {
           <button
             className="ds-btn primary"
             disabled={!data}
-            onClick={() =>
-              setDraft({ name: "", email: "", title: "", permissions: ["accounts", "feedback"], workspacePlan: "team" })
-            }
+            onClick={() => {
+              setModalError("");
+              setDraft({ name: "", email: "", title: "", permissions: ["accounts", "feedback"], workspacePlan: "team" });
+            }}
           >
             <Icon name="plus" size={16} /> Add employee
           </button>
@@ -189,7 +194,8 @@ export function AdminTeam() {
                     </div>
                     <div className="tm-actions">
                       <button
-                        onClick={() =>
+                        onClick={() => {
+                          setModalError("");
                           setDraft({
                             id: m.id,
                             name: m.name,
@@ -197,8 +203,8 @@ export function AdminTeam() {
                             title: m.title,
                             permissions: m.permissions,
                             workspacePlan: m.workspace_plan || "",
-                          })
-                        }
+                          });
+                        }}
                       >
                         Edit
                       </button>
@@ -213,7 +219,10 @@ export function AdminTeam() {
                       >
                         {m.enabled ? "Suspend" : "Restore"}
                       </button>
-                      <button className="danger" disabled={busy} onClick={() => setRemoving(m)}>
+                      <button className="danger" disabled={busy}                         onClick={() => {
+                          setRemoveError("");
+                          setRemoving(m);
+                        }}>
                         Remove
                       </button>
                     </div>
@@ -236,11 +245,19 @@ export function AdminTeam() {
       )}
 
       {draft && data && (
-        <Modal title={draft.id ? `Edit ${draft.name}` : "Add a Zenvio employee"} onClose={() => !busy && setDraft(null)}>
+        <Modal
+          title={draft.id ? `Edit ${draft.name}` : "Add a Zenvio employee"}
+          onClose={() => {
+            if (busy) return;
+            setModalError("");
+            setDraft(null);
+          }}
+        >
           <form
             className="tm-form"
             onSubmit={async (e) => {
               e.preventDefault();
+              setModalError("");
               const ok = await act(
                 draft.id
                   ? {
@@ -258,8 +275,12 @@ export function AdminTeam() {
                       permissions: draft.permissions,
                       workspacePlan: draft.workspacePlan,
                     },
+                setModalError,
               );
-              if (ok) setDraft(null);
+              if (ok) {
+                setModalError("");
+                setDraft(null);
+              }
             }}
           >
             {!draft.id && (
@@ -342,8 +363,18 @@ export function AdminTeam() {
                   : "Email isn't connected, so no invite will be sent. They can use “Forgot password” once email is set up."}
               </p>
             )}
+            {modalError && <p className="tm-notice error" role="alert">{modalError}</p>}
             <div className="tm-form-actions">
-              <button type="button" onClick={() => setDraft(null)} disabled={busy}>Cancel</button>
+              <button
+                type="button"
+                onClick={() => {
+                  setModalError("");
+                  setDraft(null);
+                }}
+                disabled={busy}
+              >
+                Cancel
+              </button>
               <button className="tm-primary" disabled={busy}>
                 {busy ? "Saving…" : draft.id ? "Save changes" : "Add employee"}
               </button>
@@ -353,20 +384,40 @@ export function AdminTeam() {
       )}
 
       {removing && (
-        <Modal title={`Remove ${removing.name}?`} onClose={() => !busy && setRemoving(null)}>
+        <Modal
+          title={`Remove ${removing.name}?`}
+          onClose={() => {
+            if (busy) return;
+            setRemoveError("");
+            setRemoving(null);
+          }}
+        >
           <p>
             They lose console access and complimentary features immediately. Their personal Zenvio account and data are kept.
           </p>
+          {removeError && <p className="tm-notice error" role="alert">{removeError}</p>}
           <div className="tm-form-actions">
-            <button onClick={() => setRemoving(null)} disabled={busy}>Cancel</button>
+            <button
+              onClick={() => {
+                setRemoveError("");
+                setRemoving(null);
+              }}
+              disabled={busy}
+            >
+              Cancel
+            </button>
             <button
               className="tm-danger"
               disabled={busy}
               onClick={async () => {
-                if (await act({ action: "remove", id: removing.id })) setRemoving(null);
+                setRemoveError("");
+                if (await act({ action: "remove", id: removing.id }, setRemoveError)) {
+                  setRemoveError("");
+                  setRemoving(null);
+                }
               }}
             >
-              Remove from team
+              {busy ? "Removing…" : "Remove from team"}
             </button>
           </div>
         </Modal>

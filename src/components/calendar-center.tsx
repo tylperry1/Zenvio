@@ -32,7 +32,9 @@ export function CalendarCenter() {
     [busy, setBusy] = useState(false),
     [creating, setCreating] = useState(false),
     [selected, setSelected] = useState<any>(null),
-    [message, setMessage] = useState("");
+    [message, setMessage] = useState(""),
+    [filterError, setFilterError] = useState(""),
+    [filterRetry, setFilterRetry] = useState(0);
   const start = view === "month" ? date.slice(0, 8) + "01" : date,
     days =
       view === "month"
@@ -66,21 +68,39 @@ export function CalendarCenter() {
     setError("");
   }
   useEffect(() => {
-    fetch("/api/teams")
-      .then((r) => r.json())
-      .then((d) => setOrganizations(d.organizations || []))
-      .catch(() => {});
+    let cancelled = false;
+    const fail = (e: unknown, fallback: string) => {
+      if (!cancelled) setFilterError((current) => current || (e instanceof Error ? e.message : fallback));
+    };
+    setFilterError("");
+    fetch("/api/teams", { cache: "no-store" })
+      .then(async (r) => {
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || "Teams couldn’t be loaded.");
+        return d;
+      })
+      .then((d) => {
+        if (!cancelled) setOrganizations(d.organizations || []);
+      })
+      .catch((e) => fail(e, "Teams couldn’t be loaded. Filters may be incomplete."));
     const detected=Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
     setZone(detected);
     setDate(key(new Date(),detected));
     if (window.innerWidth < 640) setView("day");
-    fetch("/api/workspace")
-      .then((r) => r.json())
+    fetch("/api/workspace", { cache: "no-store" })
+      .then(async (r) => {
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || "Workspace details couldn’t be loaded.");
+        return d;
+      })
       .then((d) => {
-        setWorkspace(d);
-
-      });
-  }, []);
+        if (!cancelled) setWorkspace(d);
+      })
+      .catch((e) => fail(e, "Workspace details couldn’t be loaded. Appointment types may be incomplete."));
+    return () => {
+      cancelled = true;
+    };
+  }, [filterRetry]);
   useEffect(() => {
     load().catch((e) => setError(e.message));
   }, [date, view, zone, account, organization]);
@@ -106,6 +126,14 @@ export function CalendarCenter() {
     >
       <div className="ds-root">
       {error && <Notice tone="danger">{error}</Notice>}
+      {filterError && (
+        <Notice tone="warning">
+          {filterError}{" "}
+          <button type="button" className="ds-btn ghost sm" onClick={() => setFilterRetry((n) => n + 1)}>
+            Retry filters
+          </button>
+        </Notice>
+      )}
       {message && <Notice tone="success">{message}</Notice>}
       <div className="cal-toolbar">
         <div className="cal-nav">

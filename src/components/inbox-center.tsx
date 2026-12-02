@@ -1337,8 +1337,12 @@ function Composer({
                       type="button"
                       aria-label={`Delete template ${t.name}`}
                       onClick={async () => {
-                        await post({ action: "template-delete", id: t.id }).catch(() => {});
-                        await onSent();
+                        try {
+                          await post({ action: "template-delete", id: t.id });
+                          await onSent();
+                        } catch (err) {
+                          notify(err instanceof Error ? err.message : "Couldn’t delete template.", true);
+                        }
                       }}
                     >
                       <Icon name="close" size={12} />

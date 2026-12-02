@@ -131,9 +131,16 @@ export function AddressAutocomplete({
           accessInstructions: value.accessInstructions || next.accessInstructions || "",
         });
         if (d.message) setMessage(d.message);
+      } else {
+        setMessage(
+          d.error
+            ? `Address couldn’t be validated: ${d.error}`
+            : "Address couldn’t be validated. Check the details before saving.",
+        );
       }
     } catch {
-      /* keep selected suggestion */
+      if (seq !== validateSeq.current || latestStreet.current !== next.street) return;
+      setMessage("Address couldn’t be validated. Check the details before saving.");
     }
   }
 
