@@ -293,7 +293,7 @@ try {
 
   await adminMenu.setViewportSize({width:1440,height:1000});
   await adminMenu.goto(origin+"/admin/suppliers");
-  const platformMenu=adminMenu.getByRole("navigation",{name:"Platform & Modules",exact:true});
+  const platformMenu=adminMenu.getByRole("navigation",{name:"Commerce",exact:true});
   assert.equal(await platformMenu.locator('a[href="/admin/gelato"]').count(),0);
   await adminMenu.getByRole("navigation",{name:"Supplier sections"}).getByRole("link",{name:"Integrations",exact:true}).click();
   await adminMenu.getByRole("heading",{name:"Gelato",exact:true}).waitFor();
