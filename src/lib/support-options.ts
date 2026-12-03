@@ -128,16 +128,10 @@ export const supportCapabilityLabels: Record<SupportCapability, string> = {
   impersonate: "Customer impersonation (audited)",
 };
 
-export const defaultSupportCapabilities: SupportCapability[] = [
-  "inbox",
-  "reply",
-  "assign",
-  "notes",
-  "attachments",
-  "customer_contact",
-  "customer_account",
-  "subscription_view",
-];
+// Least privilege: a new support employee can read and answer the inbox but
+// cannot see customer contact/account/billing data until an administrator grants
+// those capabilities explicitly.
+export const defaultSupportCapabilities: SupportCapability[] = ["inbox", "reply"];
 
 export function isSupportCapability(v: unknown): v is SupportCapability {
   return typeof v === "string" && (supportCapabilityKeys as readonly string[]).includes(v);

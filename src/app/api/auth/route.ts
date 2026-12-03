@@ -2,6 +2,7 @@ import { launchControls, publicRegistrationOpen } from "@/lib/launch-controls";
 import { mailReady } from "@/lib/mail";
 import { NextRequest } from "next/server";
 import { allowAuthAttempt } from "@/lib/auth-rate-limit";
+import { clientIp } from "@/lib/booking-protection";
 import { adminAccess } from "@/lib/admin";
 import { getAuth } from "@/lib/auth";
 import { ApiError, body, email, failure, sameOrigin, string, password, configuration } from "@/lib/server";
@@ -11,7 +12,7 @@ export async function POST(request: NextRequest) {
         sameOrigin(request);
         configuration();
         const input = await body(request), auth = getAuth();
-        if (["sign-up", "sign-in", "recover"].includes(String(input.action)) && !await allowAuthAttempt(String(input.action), email(input.email)))
+        if (["sign-up", "sign-in", "recover"].includes(String(input.action)) && !await allowAuthAttempt(String(input.action), email(input.email), clientIp(request)))
             throw new ApiError("Too many attempts. Please wait a minute and try again.", 429);
         const common = { headers: request.headers, asResponse: true as const };
         let response: Response;

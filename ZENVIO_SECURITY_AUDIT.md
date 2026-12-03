@@ -26,7 +26,7 @@ This audit **cannot certify "fully secure"** in the absolute sense, and no audit
 | Secrets & client exposure | **PASS** — AES-256-GCM vault, hashed bearer tokens, no `NEXT_PUBLIC_` secret, `.env` untracked |
 | Uploads & file serving | **PASS** — content sniffing, re-encode, size caps, forced download, sandbox CSP |
 | Rate limiting & abuse controls | **PASS with gaps** — CAPTCHA unconfigured in production; per-IP limits only |
-| Browser hardening (CSP/headers) | **CONDITIONAL** — CSP still allows `'unsafe-inline'`; HSTS lacks `includeSubDomains` |
+| Browser hardening (CSP/headers) | **PASS on authenticated consoles** — nonce CSP on `/app` and `/admin`; prerendered marketing pages keep a stable inline-allow policy; HSTS lacks `includeSubDomains` |
 | Database defence-in-depth | **CONDITIONAL** — RLS is not `FORCE`d and runtime uses the table-owner role |
 | Dependency posture | **PASS after this pass** — 2 moderate advisories patched; 1 low transitive remains |
 
@@ -43,11 +43,19 @@ Residual risk is **hardening and blast-radius**, not a known exploitable hole.
 | F3 | `src/lib/booking-protection.ts` — `clientIp()` now prefers the edge-owned `x-vercel-forwarded-for` header | Rate-limit keys were derived from client-controllable `x-forwarded-for` first. A spoofed leading value could rotate the bucket and bypass booking/upload/CAPTCHA limits. | `tests/booking-protection.test.mjs` passes unchanged |
 | F4 | `src/app/api/health/route.ts` — returns `{status:"ok"}` only | Unauthenticated endpoint disclosed stack version and whether accounts/DB were configured. | Typecheck + build; no test referenced the removed fields |
 
+### P1 hardening (implemented in the same change set)
+
+| # | Change | Why | Verification |
+|---|---|---|---|
+| F5 | Nonce CSP for `/app` and `/admin` (`src/lib/csp.ts`, `src/middleware.ts`, `next.config.ts`) | Removes `script-src 'unsafe-inline'` from the consoles that hold customer data. Next stamps its scripts with a per-request nonce; the one custom inline script (theme boot) is allowed by its exact SHA-256 hash. Prerendered marketing pages keep the inline-allow policy because their flight payload is inlined at build time and no nonce can exist there. | `tests/security-hardening.test.mjs`; live production-server HTML: header nonce present and matched the `<script nonce=…>` attribute, theme hash matched the inline script, `unsafe-inline` absent from `script-src`, `object-src 'none'` present |
+| F6 | Support capability defaults reduced to `inbox, reply` (`src/lib/support-options.ts`) | A new support employee can answer conversations but no longer sees customer contact, account history or subscription data until an administrator grants those capabilities. | `tests/security-hardening.test.mjs` asserts the exact default set |
+| F7 | Auth throttle keyed by email **and** client IP, with a per-source ceiling (`src/lib/auth-rate-limit.ts` plus the three call sites) | One caller can no longer exhaust a victim's email budget and deny sign-in; a single host still cannot enumerate addresses across many emails (30/minute per source, 10/minute per email+IP). Keys remain SHA-256 hashes. | `tests/security-hardening.test.mjs` covers the pair limit, the source ceiling and hashed keys; early-access route test updated for the new IP argument |
+
 Checks run after the changes, with exit codes:
 
 ```
 npm audit --omit=dev --audit-level=moderate   → exit 0 (1 low, transitive node-forge)
-npm test                                      → exit 0 (643 tests, 643 pass, 0 fail)
+npm test                                      → exit 0 (650 tests, 650 pass, 0 fail)
 npm run typecheck                             → exit 0
 npm run build                                 → exit 0 (Next production build)
 ```
@@ -56,8 +64,8 @@ npm run build                                 → exit 0 (Next production build)
 multi-prime parsing). Zenvio signs its own Wallet passes with its own key; no attacker-supplied
 key material reaches it. Upgrade when `passkit-generator` pulls `node-forge >= 1.4.4`.
 
-> These changes are on the chat branch only. Production still runs `3cdcf8c`; the fixes require a
-> normal commit + deploy (not performed — deploy was out of scope).
+> These changes are committed and pushed on the chat branch. Production still runs `3cdcf8c`;
+> they require a normal review and deploy (deploy was out of scope).
 
 ---
 
@@ -65,9 +73,12 @@ key material reaches it. Upgrade when `passkit-generator` pulls `node-forge >= 1
 
 Severity reflects exploitability **in the current tree**, not theoretical impact alone.
 
+> **Status:** M1, M3 and L1 are fixed in this pass (F5–F7). Their entries below describe the
+> pre-fix state and remain as the record of what was found. M2, M4 and the Low/Info items are open.
+
 ### Medium
 
-**M1 — Support capability defaults fail open** (`src/lib/support-options.ts:128-138`, `src/lib/support-ops.ts:26`)
+**M1 — Support capability defaults fail open** *(fixed — F6)* (`src/lib/support-options.ts:128-138`, `src/lib/support-ops.ts:26`)
 An employee granted the `support` staff permission but with **no `private.support_agents` row** gets
 `defaultSupportCapabilities` automatically: `inbox, reply, assign, notes, attachments,
 customer_contact, customer_account, subscription_view`. That silently grants customer name/email,
@@ -86,7 +97,7 @@ second layer to fail closed, and the `private` schema is protected only by `REVO
 to `public` tenant tables, and add a CI assertion that every new table has `ENABLE` + `FORCE` RLS
 and a policy.
 
-**M3 — CSP allows inline script** (`next.config.ts:28-33`)
+**M3 — CSP allows inline script** *(fixed for `/app` and `/admin` — F5)* (`next.config.ts:28-33`)
 `script-src 'self' 'unsafe-inline'` with no nonce. No exploitable sink exists today (all five
 `dangerouslySetInnerHTML` uses are static or server-generated QR SVG), but CSP provides no script
 mitigation if any future sink reflects guest names, notes or document titles.
@@ -103,7 +114,7 @@ marketing spend. The code enforces CAPTCHA as soon as they exist.
 
 ### Low
 
-**L1 — Email-only auth throttle enables a 1-minute login lockout** (`src/lib/auth-rate-limit.ts:5-9`)
+**L1 — Email-only auth throttle enables a 1-minute login lockout** *(fixed — F7)* (`src/lib/auth-rate-limit.ts:5-9`)
 The key is `sha256(action + ":" + email)` with a limit of 10/minute. An attacker can keep any
 victim's email at `429` by sending 10 failed sign-ins per minute (they cannot guess the password,
 but they can deny login). The same pattern is used for `early-access-email`.
@@ -247,9 +258,9 @@ GitHub OIDC token pinned to repository id, owner id, `refs/heads/main`, exact wo
 
 **P1 — first hardening sprint**
 4. Split DB roles and add `FORCE ROW LEVEL SECURITY` + CI table assertion (M2).
-5. Nonce-based CSP and remove `script-src 'unsafe-inline'` (M3).
-6. Change support capability defaults to least privilege (M1).
-7. Re-key the auth throttle by email **and** IP, counting failures (L1).
+5. ~~Nonce-based CSP and remove `script-src 'unsafe-inline'` (M3).~~ **Implemented** for the authenticated consoles (F5).
+6. ~~Change support capability defaults to least privilege (M1).~~ **Implemented** (F6).
+7. ~~Re-key the auth throttle by email **and** IP, counting failures (L1).~~ **Implemented** (F7).
 8. Pin admin RPC scopes inside SQL (L2).
 
 **P2 — backlog**
@@ -279,6 +290,9 @@ GitHub OIDC token pinned to repository id, owner id, `refs/heads/main`, exact wo
 - **Deployment drift.** Production runs `3cdcf8c`; the workspace is ahead (e.g. `/api/catalog` is
   404 live but exists in code). Live results describe the deployed commit, code results describe
   the workspace. Re-run probes after the next deploy.
+- **CSP in a real browser.** The nonce, script attribute and theme-script hash were verified against
+  locally rendered production HTML, but no browser session was run to confirm zero CSP violations
+  or that every interaction on the consoles still hydrates. Do one signed-in pass after deploy.
 
 ---
 

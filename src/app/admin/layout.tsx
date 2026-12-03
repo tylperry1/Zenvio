@@ -7,6 +7,10 @@ import { AdminAccessProvider, type ConsoleAccess } from "@/components/admin-acce
 import { ThemeBootScript } from "@/components/theme-boot";
 import { ThemeProvider } from "@/components/theme-control";
 
+// Admin pages read the session through headers(), so they are always rendered per
+// request and can carry the middleware CSP nonce (including /admin/setup).
+export const dynamic = "force-dynamic";
+
 // Supplies the signed-in admin's role to the console navigation. Each page and
 // API route still enforces access independently.
 // Root layout also mounts theme for signed-in users; this nest-safe provider

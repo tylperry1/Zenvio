@@ -5,6 +5,7 @@ import { NextRequest, after } from "next/server";
 import { getPool } from "@/lib/db";
 import { sameOrigin, body, email, string, integer, ApiError, failure } from "@/lib/server";
 import { allowAuthAttempt } from "@/lib/auth-rate-limit";
+import { clientIp } from "@/lib/booking-protection";
 export async function POST(request: NextRequest) {
  try {
   sameOrigin(request);
@@ -16,8 +17,8 @@ export async function POST(request: NextRequest) {
   const plan=String(input.plan||'undecided');
   if(!['individual','team','undecided'].includes(plan))throw new ApiError("Choose a package interest.");
   const seats=plan==='team'?integer(input.seats,"seats",3,1000):1;
-  const ip=request.headers.get('x-vercel-forwarded-for')?.split(',')[0]||request.headers.get('x-forwarded-for')?.split(',')[0]||'unknown';
-  if(!(await allowAuthAttempt('early-access-ip',ip))||!(await allowAuthAttempt('early-access-email',address)))throw new ApiError("Please wait a minute before trying again.",429);
+  const ip=clientIp(request);
+  if(!(await allowAuthAttempt('early-access',address,ip)))throw new ApiError("Please wait a minute before trying again.",429);
   const db = await getPool().connect();
   try {
     await db.query("BEGIN");

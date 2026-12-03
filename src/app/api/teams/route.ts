@@ -12,6 +12,7 @@ import { NextRequest, after } from "next/server";
 import { getPool } from "@/lib/db";
 import { getAuth } from "@/lib/auth";
 import { allowAuthAttempt } from "@/lib/auth-rate-limit";
+import { clientIp } from "@/lib/booking-protection";
 import type { Pool, PoolClient } from "pg";
 import {
   body,
@@ -148,7 +149,7 @@ async function prepareInvitation(req: NextRequest, v: Record<string, unknown>) {
     throw new ApiError("Use your private owner setup link to create this account.", 403);
   const name = string(v.name, "name", 100, 2);
   const secret = password(v.password);
-  if (!await allowAuthAttempt("sign-up", invite.email))
+  if (!await allowAuthAttempt("sign-up", invite.email, clientIp(req)))
     throw new ApiError("Too many attempts. Please wait a minute and try again.", 429);
   const hashedPassword = await (await auth.$context).password.hash(secret);
   const db = await pool.connect();
