@@ -92,3 +92,13 @@ Migration 056 archives room/booking/rate mappings across reschedules and accepts
 `POST /api/calendars/external` reads the current provider event and optionally changes only title/location. It reuses encrypted connected-account tokens and existing refresh services. Booking copies and recurring/guest events remain protected. The current event version is mandatory; provider PATCH calls carry If-Match and attendee notifications require explicit acknowledgement. No time, attendee, recurring-series or cancellation mutation is exposed.
 
 Both provider-specific ENABLED and VALIDATED flags default off. Validate real OAuth permissions, ownership, preconditions, notification and unknown-outcome recovery before enabling. No live edits or invitations were performed in implementation tests. Frontend wiring is separate and existing overlays remain read-only. See shared contracts for exact flags and request types.
+
+## UI coverage and operational-only endpoints
+
+UI wiring was reviewed on 2026-12-03. Authorization and request contracts did not change.
+
+- **Wired:** attendance is recorded from the appointment detail view for ended appointments (attended, no-show, clear). Customer balances appear read-only under Offers & classes → Balances. The client profile shows appointment/transactional/marketing consent and records written or verbal opt-in/out with country and evidence. Support attachments were already wired through the shared support thread component.
+- **Operational-only:** recurring series (`POST /api/bookings/recurring`) is limited to free appointment types in the host timezone and requires an idempotency key; paid series and a series location/override UI are not implemented. Daily video usage (`GET /api/video/usage`, `GET /api/admin/launch/video`) covers reported participant-left events only, with estimated costs and unknown historical rates, so it is not shown as customer billing. The remaining master-admin launch probes (`metrics`, `readiness`, `suppliers`, `sms`, `inbound`) stay runbook endpoints; only `providers`, `controls` and `stripe-sandbox` are bound to the launch console.
+- **Still operational:** audited balance create/adjust/reverse has no UI; use the API with a stable reference and reason. Appointment-type no-show policy editing also remains API-only.
+
+See `docs/BACKEND_INVENTORY.md` for the route-by-route table.

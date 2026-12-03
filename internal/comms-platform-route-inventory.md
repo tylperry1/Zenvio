@@ -515,3 +515,19 @@ Integration/browser suites require disposable localhost Postgres / `TEST_APP_URL
 - **Staff (delegable permission)**: most `/admin/*` via `StaffPermission` in `admin-sections.ts`
 - **Master admin only** (`requireAdminPage()` / `requirePageSession(true)`): billing, FI, launch, economics, team & access, platform-social APIs
 )
+
+---
+
+## UI wiring decisions (2026-12-03)
+
+This section supersedes the route table where it disagrees; authorization is unchanged.
+
+| Route | Decision |
+|---|---|
+| `/api/bookings/attendance` | **Wired** — appointment detail marks attended/no-show/clear for ended appointments. Policy editing stays ops-only. |
+| `/api/bookings/recurring` | **Operational-only** — free types only, host timezone, idempotency key; paid series and series location UI remain out of scope. |
+| `/api/growth/balances` | **Wired (read)** — Offers & classes → Balances; audited adjustments remain ops-only. |
+| `/api/messaging/consents` | **Wired** — client profile shows per-scope status and records opt-in/out with source, country and evidence; provider STOP/START stays authoritative. |
+| `/api/video/usage`, `/api/admin/launch/video` | **Operational-only** — partial Daily reporting, estimated cost, not customer billing. |
+| `/api/support/attachment`, `/api/admin/support/attachment` | **Already wired** — used by `PlatformSupport` thread attachments. |
+| `/api/admin/launch/metrics`, `readiness`, `suppliers`, `sms`, `inbound` | **Operational-only** — master-admin probes; no UI bindings. |

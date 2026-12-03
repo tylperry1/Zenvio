@@ -260,3 +260,17 @@ Existing migration files 001–040 are unchanged. New proposed files are 041–0
 BILLING_CHECKOUT_ENABLED, APPOINTMENT_PAYMENTS_ENABLED, TWILIO_MESSAGING_ENABLED, and integration_features are preserved. New provider flags and environment-specific AI settings are documented in LAUNCH_OPERATIONS.md.
 
 Additional backend routes: `/api/bookings/waitlists` (session/CSRF), `/api/bookings/waitlists/offer` (private token/CSRF/IP limits), `/api/bookings/attendance` (session/CSRF/owner/end-time checks). Source service: `src/lib/launch/waitlists.ts`.
+
+## UI wiring status (2026-12-03)
+
+| Route | Decision | Detail |
+|---|---|---|
+| `/api/bookings/attendance` | **Wired** | The appointment detail view records attended / no-show / clear for ended confirmed appointments with an audit reason. Editing an appointment type's no-show policy remains operational-only. |
+| `/api/bookings/recurring` | **Operational-only** | Creates 2–5 weekly occurrences for free appointment types in the host's timezone, with an idempotency key. Paid series are deliberately blocked until a series-payment flow exists, and there is no series location/override UI. |
+| `/api/growth/balances` | **Wired (read)** | Offers & classes → Balances lists package, gift-card and loyalty credits with client name, unit and expiry. Audited create/adjust/reverse stay operational-only until an adjustment UI with references ships. |
+| `/api/messaging/consents` | **Wired** | The client profile shows appointment/transactional/marketing consent and records written or verbal opt-in/out with country and evidence. Twilio/Telnyx STOP/START events remain authoritative and can override a manual record. |
+| `/api/video/usage`, `/api/admin/launch/video` | **Operational-only** | Daily reporting covers reported participant-left events only; rates can be unknown and costs are estimates. Not used for customer billing. |
+| `/api/support/attachment`, `/api/admin/support/attachment` | **Already wired** | `PlatformSupport` renders and uploads attachments through `${endpoint}/attachment` for both visitor and staff threads. |
+| `/api/admin/launch/metrics`, `readiness`, `suppliers`, `sms`, `inbound` | **Operational-only** | Master-admin probes and runbook endpoints with no UI bindings. `/providers`, `/controls` and `/stripe-sandbox` remain wired in the launch console. |
+
+UI additions do not change authorization: each route still enforces its session/admin guard and same-origin check.

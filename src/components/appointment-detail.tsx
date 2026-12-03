@@ -44,6 +44,7 @@ type DetailPayload = {
     starts_at: string;
     ends_at: string;
     status: string;
+    attendance_status?: string | null;
     title?: string;
     timezone?: string;
     slug?: string;
@@ -91,6 +92,7 @@ export function AppointmentDetailModal({
   const [data, setData] = useState<DetailPayload | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [attendanceBusy, setAttendanceBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [rescheduling, setRescheduling] = useState(false);
   const [form, setForm] = useState({
@@ -249,6 +251,32 @@ export function AppointmentDetailModal({
     }
   }
 
+  async function markAttendance(status: "attended" | "no_show" | "unknown") {
+    if (attendanceBusy) return;
+    setAttendanceBusy(true);
+    setError("");
+    try {
+      const r = await fetch("/api/bookings/attendance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "attendance",
+          bookingId,
+          status,
+          reason: "Recorded from the appointment detail view",
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "Unable to record attendance.");
+      await load();
+      onChanged?.();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to record attendance.");
+    } finally {
+      setAttendanceBusy(false);
+    }
+  }
+
   const booking = data?.booking;
   const zone = booking?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
   const map = mapsUrl(booking?.service_address, booking?.location || "");
@@ -307,6 +335,57 @@ export function AppointmentDetailModal({
               </div>
             </dl>
           </Panel>
+
+          {booking.status === "confirmed" && new Date(booking.ends_at).getTime() <= Date.now() && (
+            <Panel
+              title="Attendance"
+              actions={
+                <Badge
+                  tone={
+                    booking.attendance_status === "attended"
+                      ? "success"
+                      : booking.attendance_status === "no_show"
+                        ? "danger"
+                        : "neutral"
+                  }
+                >
+                  {(booking.attendance_status || "unknown").replaceAll("_", " ")}
+                </Badge>
+              }
+            >
+              <p className="ds-muted">
+                Record what happened after the appointment ended. No fee is charged automatically.
+              </p>
+              <FormActions>
+                <button
+                  type="button"
+                  className="ds-btn"
+                  disabled={attendanceBusy || booking.attendance_status === "attended"}
+                  onClick={() => void markAttendance("attended")}
+                >
+                  Mark attended
+                </button>
+                <button
+                  type="button"
+                  className="ds-btn ghost"
+                  disabled={attendanceBusy || booking.attendance_status === "no_show"}
+                  onClick={() => void markAttendance("no_show")}
+                >
+                  Mark no-show
+                </button>
+                {booking.attendance_status && booking.attendance_status !== "unknown" && (
+                  <button
+                    type="button"
+                    className="ds-btn ghost"
+                    disabled={attendanceBusy}
+                    onClick={() => void markAttendance("unknown")}
+                  >
+                    Clear
+                  </button>
+                )}
+              </FormActions>
+            </Panel>
+          )}
 
           <Panel
             title="Location"

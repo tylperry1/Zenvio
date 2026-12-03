@@ -3,9 +3,11 @@ import { getPool } from "@/lib/db";
 import { body, failure, sameOrigin, session, string, ApiError } from "@/lib/server";
 import { normalizeE164 } from "@/lib/twilio";
 export const dynamic = "force-dynamic";
-export async function GET() { try {
+export async function GET(request: NextRequest) { try {
     const { token } = await session();
-    const { rows } = await getPool().query("select id,phone_e164,scope,status,source,country_code,recorded_at,revoked_at from private.contact_consents where user_id=$1 order by recorded_at desc limit 100", [token]);
+    const requested = request.nextUrl.searchParams.get("phone");
+    const phone = requested ? normalizeE164(requested) : null;
+    const { rows } = await getPool().query("select id,phone_e164,scope,status,source,country_code,recorded_at,revoked_at from private.contact_consents where user_id=$1 and ($2::text is null or phone_e164=$2) order by recorded_at desc limit 100", [token, phone]);
     return Response.json({ consents: rows }, { headers: { "Cache-Control": "no-store" } });
 }
 catch (e) {

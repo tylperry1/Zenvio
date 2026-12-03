@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useFreshRequest, useWorkspaceLive } from "./platform-support";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -764,10 +764,191 @@ function ClientDetail({
                   Edit details
                 </button>
               </div>
+              <ConsentPanel contact={c} />
             </>
           )}
         </Card>
       </aside>
+    </div>
+  );
+}
+
+type ConsentRow = {
+  id: string;
+  phone_e164: string;
+  scope: "appointment" | "transactional" | "marketing";
+  status: "opted_in" | "opted_out";
+  source: string;
+  country_code: string;
+  recorded_at: string;
+  revoked_at: string | null;
+};
+
+function ConsentPanel({ contact }: { contact: any }) {
+  const phone = String(contact.phone || "");
+  const [rows, setRows] = useState<ConsentRow[]>([]);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const scopes = ["appointment", "transactional", "marketing"] as const;
+
+  async function load() {
+    if (!phone) return;
+    const r = await fetch(`/api/messaging/consents?phone=${encodeURIComponent(phone)}`, {
+      cache: "no-store",
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || "Unable to load messaging consent.");
+    setRows(d.consents || []);
+  }
+
+  useEffect(() => {
+    load().catch((e) =>
+      setError(e instanceof Error ? e.message : "Unable to load messaging consent."),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phone]);
+
+  async function record(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const r = await fetch("/api/messaging/consents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone,
+          scope: form.get("scope"),
+          status: form.get("status"),
+          source: form.get("source"),
+          countryCode: form.get("countryCode"),
+          evidence: form.get("evidence"),
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "Unable to record consent.");
+      await load();
+      setNotice("Consent recorded.");
+      setOpen(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to record consent.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="client-notes">
+      <span className="ui-label">Messaging consent</span>
+      {!phone ? (
+        <p>Add a phone number to manage SMS consent.</p>
+      ) : (
+        <>
+          <dl className="client-facts">
+            {scopes.map((scope) => {
+              const row = rows.find((r) => r.scope === scope);
+              return (
+                <Fragment key={scope}>
+                  <dt>{scope}</dt>
+                  <dd>
+                    <Badge
+                      tone={
+                        row?.status === "opted_in"
+                          ? "success"
+                          : row?.status === "opted_out"
+                            ? "danger"
+                            : "neutral"
+                      }
+                    >
+                      {row?.status ? row.status.replaceAll("_", " ") : "not recorded"}
+                    </Badge>
+                  </dd>
+                </Fragment>
+              );
+            })}
+          </dl>
+          <p className="premium-note">
+            Provider STOP/START replies update appointment consent automatically. Record written or
+            verbal consent only when you have it.
+          </p>
+          <button
+            type="button"
+            className="ui-btn ui-btn-secondary"
+            disabled={busy}
+            onClick={() => setOpen(!open)}
+          >
+            {open ? "Close" : "Record consent"}
+          </button>
+          {open && (
+            <form className="stack-form" onSubmit={record}>
+              <label>
+                Scope
+                <select name="scope" defaultValue="appointment">
+                  {scopes.map((scope) => (
+                    <option key={scope} value={scope}>
+                      {scope}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Decision
+                <select name="status" defaultValue="opted_in">
+                  <option value="opted_in">Opted in</option>
+                  <option value="opted_out">Opted out</option>
+                </select>
+              </label>
+              <label>
+                How it was given
+                <select name="source" defaultValue="written">
+                  <option value="written">Written</option>
+                  <option value="verbal">Verbal</option>
+                </select>
+              </label>
+              <label>
+                Country (2-letter)
+                <input
+                  name="countryCode"
+                  required
+                  minLength={2}
+                  maxLength={2}
+                  pattern="[A-Za-z]{2}"
+                  defaultValue={phone.startsWith("+1") ? "US" : ""}
+                />
+              </label>
+              <label>
+                What the client agreed to
+                <textarea
+                  name="evidence"
+                  required
+                  minLength={8}
+                  maxLength={1000}
+                  rows={2}
+                  placeholder="e.g. Client opted in on the signed intake form."
+                />
+              </label>
+              <button className="ui-btn ui-btn-primary" disabled={busy}>
+                {busy ? "Saving…" : "Save consent"}
+              </button>
+            </form>
+          )}
+        </>
+      )}
+      {error && (
+        <p role="alert" className="ui-alert ui-alert-danger">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="ui-alert ui-alert-success">
+          {notice}
+        </p>
+      )}
     </div>
   );
 }
