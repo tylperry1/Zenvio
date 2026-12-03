@@ -1,11 +1,7 @@
-import { configured } from "@/lib/server";
 export async function GET() {
+  // Liveness only. Version, environment and configuration state stay behind admin auth.
   return Response.json(
-    {
-      status: "ok",
-      accounts: configured() ? "configured" : "not_configured",
-      version: "0.1.0",
-    },
+    { status: "ok" },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

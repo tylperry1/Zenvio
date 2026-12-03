@@ -4,10 +4,17 @@ import { getPool } from "./db";
 import { integrationValue } from "./platform-settings";
 import { ApiError } from "./server";
 
-// Vercel sets x-forwarded-for; the first entry is the original client.
+// Vercel sets x-forwarded-for; the first entry is the original client. The
+// edge-owned x-vercel-forwarded-for header wins when present so a client-supplied
+// leading x-forwarded-for value cannot choose the rate-limit key.
 export function clientIp(request: NextRequest) {
   const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  return forwarded || request.headers.get("x-real-ip")?.trim() || "unknown";
+  return (
+    request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ||
+    forwarded ||
+    request.headers.get("x-real-ip")?.trim() ||
+    "unknown"
+  );
 }
 
 export async function allowRequest(
