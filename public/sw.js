@@ -2,7 +2,7 @@
    Privacy rule: only public, immutable assets are cached. Pages, API responses,
    client records, payments and signing documents always go to the network and
    are never written to a cache. Offline navigations get a static offline page. */
-const VERSION = "zenvio-static-v3";
+const VERSION = "zenvio-static-v5";
 // Self-contained HTML (inline styles, no app bundles) so it renders with no network.
 const OFFLINE_URL = "/offline.html";
 const PRECACHE = [OFFLINE_URL, "/brand/icon-192.png"];

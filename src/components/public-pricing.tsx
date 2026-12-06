@@ -196,7 +196,7 @@ export function PublicPricing({
           </section>
           <section className="subscription-invoices">
             <h2>Compare plans</h2>
-            <div className="ui-table-wrap">
+            <div className="ui-table-wrap" tabIndex={0} role="region" aria-label="Plan comparison">
               <table className="ui-table">
                 <thead>
                   <tr>

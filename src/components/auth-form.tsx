@@ -163,6 +163,7 @@ export function AuthForm({
           password: form.get("password"),
           name: form.get("name"),
           token,
+          ...(mode === "sign-up" ? { acceptTerms: form.get("terms") === "on" } : {}),
           ...(code ? { referralCode: code } : {}),
         }),
       });
@@ -442,6 +443,16 @@ export function AuthForm({
               >
                 Resend verification email
               </button>
+            )}
+            {mode === "sign-up" && (
+              <label className="auth-consent">
+                <input name="terms" type="checkbox" required disabled={busy} />
+                <span>
+                  I agree to the current <Link href="/terms" target="_blank">Terms of Service</Link> and
+                  <Link href="/privacy" target="_blank">Privacy Policy</Link>, and I have read the{" "}
+                  <Link href="/cookies" target="_blank">Cookie and Tracking Policy</Link>.
+                </span>
+              </label>
             )}
             <button
               className="button primary full"

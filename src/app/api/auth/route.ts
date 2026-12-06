@@ -44,6 +44,10 @@ export async function POST(request: NextRequest) {
         else if (input.action === "sign-up" || input.action === "sign-in") {
             const address = email(input.email);
             if (input.action === "sign-up") {
+                // Affirmative acceptance is required and recorded below; a
+                // misleading or missing checkbox must never create an account.
+                if (input.acceptTerms !== true)
+                    throw new ApiError("Agree to the Terms of Service and Privacy Policy to create an account.", 400);
                 const controls=await launchControls();if(!publicRegistrationOpen(controls))throw new ApiError("New public signups aren’t open right now. Existing members can still sign in; invited users should use their invitation link.",403);
                 if (address === (process.env.MASTER_ADMIN_EMAIL || "").trim().toLowerCase())
                     throw new ApiError("Use your private owner setup link to create this account.", 403);
@@ -82,6 +86,10 @@ export async function POST(request: NextRequest) {
                         ? "Check your details and try again."
                         : "Unable to complete this request.";
             return Response.json({ error }, { status, headers: resultHeaders });
+        }
+        if (input.action === "sign-up" && data.user?.id) {
+            const { recordLegalAcceptance } = await import("@/lib/legal/acceptance");
+            await recordLegalAcceptance(String(data.user.id), "signup");
         }
         if (input.action === "sign-up" && data.user?.id && input.referralCode) {
             const { tryRedeemReferralOnSignup } = await import("@/lib/referrals");

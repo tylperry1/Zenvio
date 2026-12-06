@@ -74,6 +74,16 @@ export const adminNavGroups: AdminNavGroup[] = [
         hint: "user activity sessions signups plan distribution",
       },
       {
+        id: "privacy-requests",
+        icon: "shield",
+        label: "Privacy requests",
+        href: "/admin/privacy",
+        // Privacy rights requests are owner-only, like platform analytics.
+        permission: "team",
+        note: "Access, deletion and correction requests with their outcome",
+        hint: "privacy gdpr ccpa deletion access dsar rights request appeal",
+      },
+      {
         id: "early-access",
         icon: "clock",
         label: "Early access",
@@ -268,6 +278,25 @@ export const adminNavGroups: AdminNavGroup[] = [
         hint: "ai policy providers usage assistant",
       },
       {
+        id: "compliance",
+        icon: "shield",
+        label: "Compliance",
+        href: "/admin/compliance",
+        // Governance is owner-only: legal, privacy, consent, security and accessibility.
+        permission: "team",
+        note: "Legal versions, privacy, consent, accessibility, incidents and evidence",
+        hint: "compliance legal privacy consent accessibility security incidents dpa subprocessors evidence gdpr ccpa",
+      },
+      {
+        id: "seasonal-branding",
+        icon: "sparkles",
+        label: "Seasonal branding",
+        href: "/admin/branding/seasonal",
+        permission: "team",
+        note: "Seasonal PWA icon decorations, schedules and history",
+        hint: "branding seasonal icons christmas halloween pwa manifest",
+      },
+      {
         id: "health",
         icon: "monitor",
         label: "System health",
@@ -308,6 +337,8 @@ export function resolveAdminNavId(pathname: string, searchParams: URLSearchParam
   if (path === "/admin/early-access") return "early-access";
   if (path === "/admin/entitlements") return "entitlements";
   if (path === "/admin/assistant") return "assistant";
+  if (path === "/admin/compliance" || path.startsWith("/admin/compliance/")) return "compliance";
+  if (path === "/admin/branding/seasonal" || path.startsWith("/admin/branding/")) return "seasonal-branding";
   if (path === "/admin/email-preview") return "email-preview";
   if (path === "/admin/launch") return "launch";
   // The classic inbox is a view of the same support area, so keep one

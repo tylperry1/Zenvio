@@ -82,7 +82,9 @@ body .pdf-pages { background:var(--surface-inset); border-radius:14px; padding:2
 body .pdf-page { box-shadow:0 8px 28px #151b3812; }
 body .envelope-table-row { padding:17px; border-bottom:1px solid var(--ds-line-soft); }
 body :is(.portal-top,.envelope-sign-header) { background:linear-gradient(115deg,#151b38,#202d5b); color:white; border-color:#3a4770; }
-body :is(.portal-top,.envelope-sign-header) .logo img { content:url('/brand/zenvio-reversed.svg'); }
+/* Dark chrome keeps the seasonal lockup, using its reversed variant. */
+body :is(.portal-top,.envelope-sign-header) .logo img.brand-logo-light { display:none; }
+body :is(.portal-top,.envelope-sign-header) .logo img.brand-logo-dark { display:block; }
 /* Portal hero uses brand accent; keep supporting text and stats readable on the dark plane. */
 body .portal-hero {
   background: linear-gradient(135deg, color-mix(in srgb, var(--profile-accent, #365cff) 88%, #151b38), #151b38 70%);

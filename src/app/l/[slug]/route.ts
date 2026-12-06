@@ -28,12 +28,17 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (!url.searchParams.has(key)) url.searchParams.set(key, value);
   }
 
-  let visitor = request.cookies.get(VISITOR_COOKIE)?.value ?? "";
-  const isNewVisitor = !VISITOR.test(visitor);
+  // Global Privacy Control and Do Not Track are opt-outs: the link still works,
+  // but nothing is measured and no visitor identifier is created.
+  const signalOptOut =
+    request.headers.get("sec-gpc") === "1" || request.headers.get("dnt") === "1";
+
+  let visitor = signalOptOut ? "" : request.cookies.get(VISITOR_COOKIE)?.value ?? "";
+  const isNewVisitor = !signalOptOut && !VISITOR.test(visitor);
   if (isNewVisitor) visitor = randomBytes(18).toString("base64url");
 
   // Throttle per address: a burst is still redirected, just not counted.
-  const allowed = await allowRequest("link-redirect", clientIp(request), 120, 60).catch(() => false);
+  const allowed = !signalOptOut && (await allowRequest("link-redirect", clientIp(request), 120, 60).catch(() => false));
   if (allowed) {
     // Recording is awaited so the redirect only leaves once the click is stored,
     // but a failure here must never stop the redirect.
