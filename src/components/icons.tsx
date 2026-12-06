@@ -218,6 +218,8 @@ export function Icon({
         <path d="M8 21h8M12 17v4" />
       </>
     ),
+    expand: <path d="M9 4H4v5M15 4h5v5M20 15v5h-5M4 15v5h5" />,
+    collapse: <path d="M4 9h5V4M20 9h-5V4M20 15h-5v5M4 15h5v5" />,
   };
   return (
     <svg

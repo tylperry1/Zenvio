@@ -261,8 +261,12 @@ export function VisitorChatWidget() {
   const [open, setOpen] = useState(false);
   const [expanded,setExpanded]=useState(false);
   const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
+    // Move focus into the conversation so screen readers and the iOS keyboard
+    // start in the right place; Escape returns focus to the launcher.
+    panel.current?.focus();
     const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     window.addEventListener("keydown", key);
     return () => {
@@ -279,20 +283,29 @@ export function VisitorChatWidget() {
         </button>
       )}
       {open && (
-        <div id="zenvio-visitor-chat" className={`ds-root sp-panel vc-panel ${expanded?"sp-panel-expanded":""}`} role="dialog" aria-label="Chat with Zenvio">
+        <div ref={panel} tabIndex={-1} id="zenvio-visitor-chat" className={`ds-root sp-panel vc-panel ${expanded?"sp-panel-expanded":""}`} role="dialog" aria-label="Chat with Zenvio">
           <header className="sp-panel-head">
-            <b>
-              <Icon name="message" size={16} /> Chat with Zenvio
+            <b className="sp-panel-title">
+              <Icon name="message" size={16} /> <span>Chat with Zenvio</span>
             </b>
-            <span>
-              <button type="button" aria-label={expanded?"Minimize chat":"Expand chat"} onClick={()=>setExpanded(v=>!v)}>{expanded?"Minimize":"Expand"}</button>
-              <Link href="/support" className="sp-expand">
-                Open full page
+            <div className="sp-panel-actions">
+              <button
+                type="button"
+                className="sp-icon-btn"
+                aria-label={expanded ? "Minimize chat" : "Expand chat"}
+                title={expanded ? "Minimize chat" : "Expand chat"}
+                aria-pressed={expanded}
+                onClick={() => setExpanded((v) => !v)}
+              >
+                <Icon name={expanded ? "collapse" : "expand"} size={16} />
+              </button>
+              <Link href="/support" className="sp-icon-btn" aria-label="Open chat in full page" title="Open chat in full page">
+                <Icon name="external" size={16} />
               </Link>
-              <button type="button" aria-label="Close chat" onClick={() => setOpen(false)}>
+              <button type="button" className="sp-icon-btn" aria-label="Close chat" title="Close chat" onClick={() => setOpen(false)}>
                 <Icon name="close" size={16} />
               </button>
-            </span>
+            </div>
           </header>
           <div className="sp-panel-body">
             <VisitorChat compact />

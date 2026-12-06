@@ -1517,8 +1517,10 @@ body {
 .shell-bottom-nav { display: none; }
 
 @media (max-width: 640px) {
-  .shell {
-    /* 6px top + 52px tap target + 6px bottom + 1px border + home-indicator. */
+  /* Published on the root so fixed overlays outside the shell (consent notice)
+     can clear the bar too. 6px top + 52px tap target + 6px bottom + 1px border
+     + home-indicator. */
+  :root {
     --shell-bottom-nav: calc(65px + env(safe-area-inset-bottom));
   }
   .shell .shell-menu,

@@ -154,6 +154,7 @@ export function GuestOrder({marketplaceVisible=false}:{marketplaceVisible?:boole
           </Panel>
           <Panel flush title="Items">
             {order.items.length ? (
+              <div className="ds-table-wrap">
               <table className="ds-table">
                 <tbody>
                   {order.items.map((i) => (
@@ -186,6 +187,7 @@ export function GuestOrder({marketplaceVisible=false}:{marketplaceVisible?:boole
                   )}
                 </tbody>
               </table>
+              </div>
             ) : (
               <EmptyState title="No items" />
             )}

@@ -12,6 +12,8 @@ Use Node 22 or 24. Run `npm install`, copy `.env.example` to `.env.local`, then 
 
 Use a dedicated Neon Postgres database and Better Auth. Follow [the account setup guide](docs/account-setup.md) for environment variables, migrations, owner invitation and email configuration. Supabase is no longer required. Production builds apply pending Postgres migrations; preview accounts remain disabled while previews share the production connection.
 
+The private executive layer, **Zenvio HQ**, lives at `/hq` for the verified master administrator only: five AI department directors (including Legal & Compliance), durable free-AI execution, approvals, a shared Company Brain, OKRs, a compliance center, and an interactive 2D/3D office. See [Zenvio HQ](docs/ZENVIO_HQ.md).
+
 ## Included
 
 - Public host profiles at `/book/[host]`, with a customizable headline, business name, bio and accent color; guests choose an active appointment type before selecting a time.
