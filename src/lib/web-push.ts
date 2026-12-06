@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import * as webpush from "web-push";
+import { brandAssets } from "./branding/assets";
+import { activeTheme } from "./branding/store";
 import { getPool } from "./db";
 import { sealSecret, unsealSecret } from "./platform-settings";
 
@@ -152,12 +154,15 @@ export async function deliverWebPushToUser(db: DB, userId: string, payload: WebP
   );
   if (!rows.length) return { sent: 0, skipped: "no-subscriptions" as const };
 
+  // Notifications are drawn outside the app shell, so resolve the theme here
+  // rather than leaving every holiday push on the permanent icon.
+  const theme = await activeTheme();
   const body = JSON.stringify({
     title: payload.title,
     body: payload.body,
     url: payload.url || "/admin",
     tag: payload.tag || "zenvio-platform",
-    icon: payload.icon || "/brand/icon-192.png",
+    icon: payload.icon || brandAssets(theme).icon192,
   });
 
   let sent = 0;

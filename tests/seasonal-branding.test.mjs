@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import fs from "node:fs";
-import Module from "node:module";
 import path from "node:path";
+import sharp from "sharp";
+import Module from "node:module";
 import ts from "typescript";
 
 /**
@@ -45,6 +47,10 @@ const {
   localClock,
 } = engine;
 const { brandAssets, ORIGINAL_ASSETS } = assetLib;
+const iconLib = loadTs(path.resolve("src/lib/branding/icon.ts"), {
+  "./assets": assetLib,
+  "./store": { readThemeAsset: async () => null },
+});
 
 const TZ = "UTC";
 
@@ -238,6 +244,37 @@ test("theme assets keep the original SVG and version the seasonal PNGs", () => {
   assert.equal(custom.accent, "/api/branding/asset/anniversary/accent?v=1-4");
   const unsafe = brandAssets({ ...christmas, slug: "../evil", kind: "custom" });
   assert.deepEqual(unsafe, ORIGINAL_ASSETS, "unsafe slug falls back to the original artwork");
+});
+
+test("web push and wallet passes use the active seasonal icon", async () => {
+  const christmas = BUILTIN_THEMES.find((theme) => theme.slug === "christmas");
+  const digest = (buffer) => createHash("sha256").update(buffer).digest("hex");
+  const themed = await iconLib.themeIconPng(christmas, 87);
+  const original = await iconLib.themeIconPng(null, 87);
+  assert.equal((await sharp(themed).metadata()).width, 87);
+  assert.notEqual(digest(themed), digest(original), "the seasonal prop is in the bytes, not a CSS overlay");
+
+  const push = fs.readFileSync(path.resolve("src/lib/web-push.ts"), "utf8");
+  assert.ok(push.includes("activeTheme"), "push resolves the theme when sending");
+  assert.ok(push.includes("brandAssets(theme).icon192"), "push icon follows the active theme");
+  const wallet = fs.readFileSync(path.resolve("src/app/api/smart-profiles/wallet/[provider]/route.ts"), "utf8");
+  assert.ok(wallet.includes("themeIconPng"), "Apple pass icon is themed");
+  assert.ok(wallet.includes("brandAssets(theme).icon192"), "Google pass logo is themed");
+});
+
+test("custom theme icons composite the uploaded overlay for passes", async () => {
+  const red = await sharp({
+    create: { width: 512, height: 512, channels: 4, background: { r: 255, g: 0, b: 0, alpha: 1 } },
+  })
+    .png()
+    .toBuffer();
+  const custom = loadTs(path.resolve("src/lib/branding/icon.ts"), {
+    "./assets": assetLib,
+    "./store": { readThemeAsset: async () => ({ data: red }) },
+  });
+  const theme = { ...BUILTIN_THEMES.find((item) => item.slug === "christmas"), slug: "anniversary", kind: "custom" };
+  const { data } = await sharp(await custom.themeIconPng(theme, 192)).raw().toBuffer({ resolveWithObject: true });
+  assert.ok(data[0] > 200 && data[1] < 60, "the uploaded overlay is composited into the icon");
 });
 
 test("every built-in theme has complete artwork on disk", () => {

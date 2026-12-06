@@ -12,6 +12,7 @@ import {
   BUILTIN_THEMES,
   DEFAULT_STATE,
   DEFAULT_TIMEZONE,
+  resolveBranding,
   type BrandMode,
   type BrandingState,
   type ScheduleRule,
@@ -105,6 +106,16 @@ export async function loadBranding(): Promise<LoadedBranding> {
     return { state, config: configOf(state), source: "database" };
   } catch {
     return fallback;
+  }
+}
+
+/** The theme that should be showing right now, with the same fallbacks as pages. */
+export async function activeTheme(now = new Date()): Promise<SeasonalTheme | null> {
+  try {
+    const { state } = await loadBranding();
+    return resolveBranding(state, now).theme;
+  } catch {
+    return null;
   }
 }
 

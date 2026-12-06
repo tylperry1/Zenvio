@@ -1,5 +1,8 @@
 import type { NextRequest } from "next/server";
 import { allowRequest } from "@/lib/booking-protection";
+import { brandAssets } from "@/lib/branding/assets";
+import { themeIconPng } from "@/lib/branding/icon";
+import { activeTheme } from "@/lib/branding/store";
 import { getPool } from "@/lib/db";
 import { ApiError, failure, sameOrigin, session, uuid } from "@/lib/server";
 import { publicView } from "@/lib/smart-cards";
@@ -29,11 +32,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const card = { ...view, id };
     const url = walletProfileUrl(view.slug);
     try {
+      // Wallet artwork lives outside the app shell; resolve the same active
+      // theme the site is showing so a holiday mark reaches new passes too.
+      const theme = await activeTheme();
       if (provider === "google") {
-        const saveUrl = await googleWalletSaveUrl(card, url);
+        const logo = url.protocol === "https:" ? new URL(brandAssets(theme).icon192, url.origin).href : undefined;
+        const saveUrl = await googleWalletSaveUrl(card, url, logo);
         return Response.json({ saveUrl }, { headers: { "Cache-Control": "no-store" } });
       }
-      const pass = await appleWalletPass(card, url);
+      const pass = await appleWalletPass(card, url, await themeIconPng(theme, 512));
       return new Response(Uint8Array.from(pass), {
         headers: {
           "Content-Type": "application/vnd.apple.pkpass",

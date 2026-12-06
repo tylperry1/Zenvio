@@ -6,6 +6,7 @@ import Module from "node:module";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import sharp from "sharp";
 import ts from "typescript";
 
 const fixture = { id: "9fb8cb60-9c42-4800-8bbd-6af86ccb274b", slug: "card-fixture", displayName: "Fixture Name", company: "Fixture Business", jobTitle: "Owner", accent: "#365CFF" };
@@ -33,6 +34,9 @@ test("Google save link signs a stable Generic Object reference with the service 
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const object = wallet.googleWalletObject(fixture, url, "12345.zenvio");
   assert.match(object.id, /^12345\.smart-[0-9a-f]{32}$/);
+  assert.equal(object.logo, undefined, "no logo without an active theme URL");
+  const logo = "https://gozenvio.com/brand/seasonal/christmas-192.png?v=1-4";
+  assert.equal(wallet.googleWalletObject(fixture, url, "12345.zenvio", logo).logo.sourceUri, logo);
   assert.equal(wallet.googleWalletObject({ ...fixture, displayName: "Updated" }, url, "12345.zenvio").id, object.id);
   assert.equal(object.barcode.value, url.href);
   assert.equal(object.linksModuleData.uris[0].uri, url.href);
@@ -84,7 +88,12 @@ test("Apple creates a QR pass with a manifest and a verifiable detached signatur
     APPLE_WALLET_SIGNER_KEY: read("signer.key").replaceAll("\n", "\\n"),
     APPLE_WALLET_WWDR_CERT: read("ca.pem"),
   };
-  const buffer = await loadWallet(keys).appleWalletPass(fixture, url);
+  const artwork = await sharp({
+    create: { width: 512, height: 512, channels: 4, background: { r: 255, g: 0, b: 0, alpha: 1 } },
+  })
+    .png()
+    .toBuffer();
+  const buffer = await loadWallet(keys).appleWalletPass(fixture, url, artwork);
   fs.writeFileSync(path.join(dir, "card.pkpass"), buffer);
   execFileSync("unzip", ["-q", "card.pkpass"], { cwd: dir });
   const pass = JSON.parse(read("pass.json"));
@@ -92,6 +101,10 @@ test("Apple creates a QR pass with a manifest and a verifiable detached signatur
   assert.equal(pass.barcodes[0].message, url.href);
   assert.equal(pass.generic.primaryFields[0].value, fixture.displayName);
   assert.ok(JSON.parse(read("manifest.json"))["icon@3x.png"]);
+  const { data: iconPixel } = await sharp(fs.readFileSync(path.join(dir, "icon@3x.png")))
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  assert.ok(iconPixel[0] > 200 && iconPixel[1] < 60, "the pass icon uses the supplied themed artwork");
   openssl("cms", "-verify", "-inform", "DER", "-in", "signature", "-content", "manifest.json", "-CAfile", "ca.pem", "-purpose", "any", "-binary");
   await assert.rejects(loadWallet({ ...keys, APPLE_WALLET_TEAM_ID: "OTHERID123" }).appleWalletPass(fixture, url));
   await assert.rejects(loadWallet({ ...keys, APPLE_WALLET_SIGNER_KEY: read("ca.key") }).appleWalletPass(fixture, url));

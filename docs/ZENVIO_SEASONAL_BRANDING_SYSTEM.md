@@ -6,7 +6,7 @@
 
 ## 1. Existing architecture discovered
 
-- **Logo:** every placement used a single `Logo` component (`src/components/icons.tsx`) rendering four outlined SVGs — primary/reversed lockups and primary/reversed symbols. 85 references across public pages, auth, booking, smart cards, workspace and admin chrome. One exception: the web-push notification icon and the wallet pass icon read `public/brand/icon-192.png` directly.
+- **Logo:** every placement used a single `Logo` component (`src/components/icons.tsx`) rendering four outlined SVGs — primary/reversed lockups and primary/reversed symbols. 85 references across public pages, auth, booking, smart cards, workspace and admin chrome. At discovery time the web-push notification icon and the wallet pass icon read `public/brand/icon-192.png` directly; they now resolve the active theme as well (section 16).
 - **PWA:** dynamic `src/app/manifest.ts`, `public/sw.js` (cache-first for immutable assets, network for pages and API), a registration component, and 33 pre-generated seasonal icons from the previous phase.
 - **Favicons:** static `metadata.icons` in the root layout (`/icon.svg`, `/brand/favicon-32.png`, `/brand/apple-touch-icon.png`).
 - **Admin:** `/admin/branding/seasonal` under Platform, master-admin only (`permission: "team"`), backed by `private.seasonal_themes`, `private.seasonal_branding` and `private.seasonal_branding_history` (migration 110).
@@ -27,10 +27,12 @@ private.seasonal_branding_history
 src/lib/branding/engine.ts   pure calendar/priority resolver
 src/lib/branding/store.ts    cached read (8s) + writes + history
 src/lib/branding/assets.ts   asset family per theme
+src/lib/branding/icon.ts     server-side PNG for push and Wallet (shared compositor)
         │
         ├── root layout → BrandingProvider → every Logo (header, footer, auth, booking, admin)
         ├── generateMetadata → favicons + apple touch icon
         ├── manifest.ts → PWA icons and shortcuts
+        ├── web-push.ts / wallet route → notification and pass artwork
         └── /api/admin/branding/seasonal → admin console
 ```
 
@@ -59,6 +61,7 @@ All `Logo` usages render `BrandLogo`, which reads the provider: public header an
 - Every built-in asset URL carries `?v=<theme version>-<asset revision>` (`ASSET_REVISION` in `src/lib/branding/assets.ts`); the revision is bumped whenever the generated PNGs change, which invalidates browser and CDN copies. The manifest version string includes the same revision.
 - The install card uses the active themed 192 icon; installed-app icons still refresh on the platform's own schedule (iOS usually requires re-adding the app).
 - Custom themes're icons are rendered on demand (`/api/branding/asset/[slug]/…`) from the original bitmap plus the administrator's overlay, with long-lived immutable caching keyed by theme version.
+- Web Push payloads carry the active themed 192 icon, Apple Wallet passes embed the themed icon at 29/58/87 px, and Google Wallet objects use the themed icon URL as their logo. Notifications and newly issued passes therefore follow the same theme as the app shell.
 
 ## 7. Scheduler
 
@@ -103,9 +106,10 @@ All reads and writes go through `adminSession()`; mutations also require `sameOr
 | Check | Result |
 | --- | --- |
 | `./node_modules/.bin/tsc --noEmit` | pass, 0 diagnostics |
-| `npm test` | **832 / 832 pass** |
+| `npm test` | **834 / 834 pass** |
 | `npm run build` | pass; admin page, dynamic manifest, asset route, cron route all build |
 | Resolver tests | priority conflicts, Halloween vs Fall, Thanksgiving rule, Easter computus (2026/2027), New Year wrap, time zone boundary, override + expiry, disabled themes, time-of-day, one-off windows, tie-breaking, next change, asset mapping, unsafe slug fallback, manifest/layout/admin guards |
+| Push / Wallet artwork | themed icon bytes differ from the default mark at 87px; custom overlay compositing; push payload and wallet route use the resolver; Apple pass carries supplied artwork; Google object adds `logo` only with a themed URL |
 | Asset integrity | 99 PNGs verified: dimensions, alpha, transparent lockup corners, every referenced built-in asset exists, and every theme differs from the default **inside the logo mark** (proves the prop is attached, not a margin speck) |
 | Themed website render | Verified end-to-end by temporarily pointing the no-database fallback at the scheduler (Christmas active on Dec 6): `data-brand="christmas"`; headers captured and inspected at 320, 360, 375, 390, 430, 768 and 1440, Zenvio HQ at 430 and 1440, and the auth logo at 390. The fallback was then reverted and rebuilt; `data-brand="default"` and the original lockup confirmed |
 | Public accessibility scan (axe 4.10.2) | `/`, `/legal`, `/pricing`, `/accessibility`: 0 violations after the change |
@@ -126,6 +130,8 @@ All reads and writes go through `adminSession()`; mutations also require `sameOr
 | Preview before publishing | Implemented but not verified in a signed-in browser |
 | Custom themes + overlay upload | Implemented; upload path not executed against a database in this workspace |
 | Built-in decorations visible at header sizes | **Complete and verified** in local renders from 320px to 1440px |
+| Web Push notification icon follows the theme | **Complete and verified** at the byte level; no live push device in this workspace |
+| Wallet pass icon follows the theme | **Complete and verified** with generated test certificates; live Apple/Google issuance not exercised |
 | Admin preview matches the live themed logo | **Complete** — preview now renders the themed wordmark/symbol; not exercised in a signed-in browser |
 | History / audit | Implemented; schema and writes reviewed, not exercised live |
 | Cron reconcile endpoint | Implemented; scheduled job itself **not configured** (owner) |
@@ -170,10 +176,35 @@ Automatic scheduling, manual priority, override expiry, time-zone evaluation, mo
 4. **Cron job is not installed.** Resolution is traffic-independent, but automated history entries require an owner-configured scheduler (`CRON_SECRET`).
 5. **Uploaded overlays are raster-only by design** (PNG/WebP, re-encoded). SVG is rejected rather than sanitised.
 6. **Custom overlay positioning is unchanged** (centre-dead-zone for lockups, right side for wordmark compositing); unusual uploaded artwork may need repositioning in a later iteration. Built-in themes no longer use overlays.
-7. Web-push and wallet-pass icons still use the original `icon-192.png`; they were intentionally left on the permanent mark because those surfaces are outside the app shell.
+7. **Artwork is captured at delivery.** A Web Push notification keeps the icon it was sent with, and a pass already installed in a phone's wallet keeps its original icon until it is re-added (Apple passes are static files; Google objects refresh the next time the owner adds the pass). Google's logo URL must be public HTTPS, so it is omitted in non-HTTPS development.
 
 ## 15. Deployment status
 
 Deployed to production on December 6, 2026 (`main`, Vercel deployment `dpl_F9dcj8ejAw85GPiVn2xsUCsVA7Ax`, promoted to gozenvio.com). The production build log shows `Applied 110_compliance_branding.sql` and `Applied 111_seasonal_branding_system.sql`, so both migrations are live and recorded in `private.schema_migrations`.
 
 Live checks after promotion: `/`, `/accessibility`, `/legal`, `/cookies`, `/privacy`, `/sms-terms`, `/dpa` and `/manifest.webmanifest` return 200; the document carries `data-brand="default"` and the provider logo markup; the manifest serves the default icon set; the admin API returns 401 to anonymous callers. A signed-out admin page exposed a pre-existing `ThemeControl requires ThemeProvider` error while no session existed; the control now degrades to an inert state so the sign-in redirect is not turned into a 500. No Stripe product, price, webhook, billing flag, customer record or legal document was modified by this deployment.
+
+## 16. Push notification and Wallet pass icons (December 6, 2026)
+
+### Root cause
+
+`deliverWebPushToUser()` hardcoded `/brand/icon-192.png`, and the Wallet route always read `public/brand/icon-192.png`. Both surfaces are drawn outside the app shell, so the `BrandLogo` provider never reached them. Custom themes had no server-side icon renderer at all; only the public asset route composed one, which the wallet code could not reuse.
+
+### Fix
+
+- Added `src/lib/branding/icon.ts`. `themeIconPng(theme, size, maskable)` returns PNG bytes for any active theme: pre-generated built-ins, the permanent mark for `null`, and a sharp composite of the original bitmap plus the uploaded overlay for custom themes. `composeCustomIcon()` is now shared with `/api/branding/asset/[slug]/[file]`, so there is one compositor rather than two.
+- `activeTheme()` in `store.ts` resolves the same manual/scheduled/default result the pages use, with the same 8-second memo and database-down fallback to the original mark.
+- `deliverWebPushToUser()` fills the payload icon from `brandAssets(activeTheme()).icon192`, versioned with `ASSET_REVISION`. An explicit payload icon still wins.
+- The wallet route resolves the theme once and passes themed bytes to `appleWalletPass()` (pass icons at 29/58/87 px). For Google Wallet it sets the Generic Object `logo.sourceUri` to the themed 192 URL when that URL is public HTTPS; otherwise the field is omitted, as before.
+- `next.config.ts` traces the seasonal PNG family for the wallet route so a standalone build can still render pass icons.
+- No new theme table, resolver, navigation entry or admin control was added; the default mark remains the fallback.
+
+### Verification
+
+| Check | Result |
+| --- | --- |
+| `./node_modules/.bin/tsc --noEmit` | pass |
+| `npm test` | **834 / 834 pass** |
+| `npm run build` | pass |
+| New tests | themed icon bytes differ from the default mark at 87px; a custom uploaded overlay is composited into the icon; push payload and wallet route reference the shared resolver; the Apple pass icon carries the supplied artwork; the Google object adds `logo` only when given a URL |
+| Live push / Wallet issuance | **Not exercised** — there is no registered push device or live Apple/Google Wallet credential in this workspace; passes were built with generated test certificates |

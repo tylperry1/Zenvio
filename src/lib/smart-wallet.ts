@@ -46,7 +46,7 @@ export function walletProfileUrl(slug: string) {
   return new URL(`/p/${encodeURIComponent(slug)}?via=qr`, site.origin);
 }
 
-export async function appleWalletPass(card: Card, url: URL) {
+export async function appleWalletPass(card: Card, url: URL, artwork?: Buffer) {
   const [passTypeIdentifier, teamIdentifier, cert, key, intermediate] = await Promise.all(providerKeys.apple.map(integrationValue));
   const signerCert = pem(cert), signerKey = pem(key), wwdr = pem(intermediate);
   const certificate = new X509Certificate(signerCert);
@@ -61,7 +61,9 @@ export async function appleWalletPass(card: Card, url: URL) {
     throw unavailable();
   }
 
-  const icon = await readFile(path.join(process.cwd(), "public/brand/icon-192.png"));
+  // The caller supplies the active seasonal icon; the permanent mark is only a
+  // fallback for direct callers that have no theme context.
+  const icon = artwork ?? (await readFile(path.join(process.cwd(), "public/brand/icon-192.png")));
   const [icon1, icon2, icon3] = await Promise.all([29, 58, 87].map((size) => sharp(icon).resize(size, size).png().toBuffer()));
   const pass = new PKPass({
     "icon.png": icon1,
@@ -87,7 +89,7 @@ export async function appleWalletPass(card: Card, url: URL) {
   return pass.getAsBuffer();
 }
 
-export function googleWalletObject(card: Card, url: URL, classId: string) {
+export function googleWalletObject(card: Card, url: URL, classId: string, logoUri?: string) {
   const localized = (value: string) => ({ defaultValue: { language: "en-US", value } });
   return {
     id: `${classId.split(".")[0]}.${passSerial(card.id)}`,
@@ -96,18 +98,19 @@ export function googleWalletObject(card: Card, url: URL, classId: string) {
     cardTitle: localized(card.company || "Zenvio Smart Card"),
     header: localized(card.displayName),
     ...(card.jobTitle && { subheader: localized(card.jobTitle) }),
+    ...(logoUri && { logo: { sourceUri: logoUri } }),
     hexBackgroundColor: card.accent,
     barcode: { type: "QR_CODE", value: url.href },
     linksModuleData: { uris: [{ id: "profile", uri: url.href, description: "Open live profile" }] },
   };
 }
 
-export async function googleWalletSaveUrl(card: Card, url: URL) {
+export async function googleWalletSaveUrl(card: Card, url: URL, logoUri?: string) {
   const [classId, email, key] = await Promise.all(providerKeys.google.map(integrationValue));
   if (!/^\d+\.[A-Za-z0-9._-]+$/.test(classId) || !/^[a-z0-9._-]+@[a-z0-9.-]+\.gserviceaccount\.com$/.test(email)) throw unavailable();
   const privateKey = createPrivateKey(pem(key));
   if (privateKey.asymmetricKeyType !== "rsa" || (createPublicKey(privateKey).asymmetricKeyDetails?.modulusLength ?? 0) < 2048) throw unavailable();
-  const object = googleWalletObject(card, url, classId);
+  const object = googleWalletObject(card, url, classId, logoUri);
   const client = new JWT({ email, key: pem(key), scopes: ["https://www.googleapis.com/auth/wallet_object.issuer"] });
   const endpoint = "https://walletobjects.googleapis.com/walletobjects/v1/genericObject";
   const target = `${endpoint}/${encodeURIComponent(object.id)}`;
