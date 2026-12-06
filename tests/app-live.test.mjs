@@ -69,6 +69,6 @@ test("workspace shell and portal subscribe to live updates", () => {
 test("service worker leaves event streams on the network", () => {
   const sw = read("public/sw.js");
   assert.match(sw, /text\/event-stream/);
-  // Bumped to v4 when seasonal PWA icons shipped, so installed clients refetch assets.
-  assert.match(sw, /zenvio-static-v5/);
+  // Bumped to v6 with the auto-update flow, so installed clients refetch assets.
+  assert.match(sw, /zenvio-static-v6/);
 });

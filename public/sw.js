@@ -2,7 +2,7 @@
    Privacy rule: only public, immutable assets are cached. Pages, API responses,
    client records, payments and signing documents always go to the network and
    are never written to a cache. Offline navigations get a static offline page. */
-const VERSION = "zenvio-static-v5";
+const VERSION = "zenvio-static-v6";
 // Self-contained HTML (inline styles, no app bundles) so it renders with no network.
 const OFFLINE_URL = "/offline.html";
 const PRECACHE = [OFFLINE_URL, "/brand/icon-192.png"];
@@ -21,7 +21,7 @@ self.addEventListener("activate", (event) => {
 });
 
 function cacheable(url) {
-  return url.origin === self.location.origin && (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/brand/"));
+  return url.origin === self.location.origin && url.pathname.startsWith("/_next/static/");
 }
 
 self.addEventListener("fetch", (event) => {
@@ -37,7 +37,27 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Content-hashed build assets and brand images: cache first.
+  // Brand images (logos, icons, seasonal art): network first, so a new theme or
+  // refreshed artwork replaces the cached copy on the next load. The cache is
+  // only the offline fallback.
+  if (url.origin === self.location.origin && url.pathname.startsWith("/brand/")) {
+    event.respondWith(
+      caches.open(VERSION).then(async (cache) => {
+        try {
+          const response = await fetch(request);
+          if (response.ok && response.type === "basic") await cache.put(request, response.clone());
+          return response;
+        } catch (error) {
+          const hit = await cache.match(request);
+          if (hit) return hit;
+          throw error;
+        }
+      }),
+    );
+    return;
+  }
+
+  // Content-hashed build assets: cache first; the hash changes with every edit.
   if (cacheable(url)) {
     event.respondWith(
       caches.match(request).then(
@@ -52,6 +72,7 @@ self.addEventListener("fetch", (event) => {
           }),
       ),
     );
+    return;
   }
   // Everything else (APIs, data, documents) is left to the browser untouched.
 });

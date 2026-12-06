@@ -2,16 +2,107 @@
 import { useEffect, useState } from "react";
 import { Icon } from "./icons";
 
+
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
 const DISMISS_KEY = "zenvio.install.dismissed";
+const BUILD_ENDPOINT = "/api/version";
+const RELOAD_KEY = "zenvio.build.reloaded";
+const WORKER_CHECK_MS = 60_000;
+const BUILD_CHECK_MS = 5 * 60_000;
 
-/** Registers the static-asset service worker in production builds only. */
+/**
+ * Registers the static-asset service worker and keeps an installed app on the
+ * newest deploy: the worker is re-checked when the app resumes, brand images
+ * revalidate over the network, and a changed build id reloads the page once.
+ */
 export function ServiceWorkerRegister() {
   useEffect(() => {
     if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) return;
-    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
-      /* Installability is optional; the site works without it. */
-    });
+
+    let disposed = false;
+    let reloading = false;
+    let registration: ServiceWorkerRegistration | null = null;
+    let lastWorkerCheck = 0;
+    let lastBuildCheck = 0;
+    const hadController = Boolean(navigator.serviceWorker.controller);
+
+    // A new worker calls skipWaiting() and claims open tabs; reload once so the
+    // running page and the worker always come from the same deploy.
+    const onControllerChange = () => {
+      if (!hadController || reloading) return;
+      reloading = true;
+      window.location.reload();
+    };
+    navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
+
+    navigator.serviceWorker
+      .register("/sw.js", { scope: "/", updateViaCache: "none" })
+      .then((reg) => {
+        registration = reg;
+        return reg.update();
+      })
+      .catch(() => {
+        /* Installability is optional; the site works without it. */
+      });
+
+    async function checkBuild() {
+      const current = document.documentElement.dataset.build;
+      if (!current || disposed) return;
+      const now = Date.now();
+      if (now - lastBuildCheck < BUILD_CHECK_MS) return;
+      lastBuildCheck = now;
+      try {
+        const response = await fetch(BUILD_ENDPOINT, { cache: "no-store" });
+        if (!response.ok) return;
+        const { build } = (await response.json()) as { build?: string };
+        if (!build || build === current || reloading || disposed) return;
+        // One reload per discovered build: if an edge briefly serves the old
+        // HTML again, keep the session rather than looping.
+        try {
+          if (sessionStorage.getItem(RELOAD_KEY) === build) return;
+          sessionStorage.setItem(RELOAD_KEY, build);
+        } catch {
+          /* Private mode: reload without the loop guard. */
+        }
+        reloading = true;
+        window.location.reload();
+      } catch {
+        /* Offline: keep the running build. */
+      }
+    }
+
+    function checkWorker(force = false) {
+      const now = Date.now();
+      if (!force && now - lastWorkerCheck < WORKER_CHECK_MS) return;
+      lastWorkerCheck = now;
+      const update = registration
+        ? registration.update()
+        : navigator.serviceWorker.getRegistration().then((reg) => reg?.update());
+      update.catch(() => {
+        /* Offline or unsupported: the next resume tries again. */
+      });
+    }
+
+    function onResume() {
+      if (disposed || document.visibilityState === "hidden") return;
+      checkWorker();
+      void checkBuild();
+    }
+
+    document.addEventListener("visibilitychange", onResume);
+    window.addEventListener("focus", onResume);
+    window.addEventListener("pageshow", onResume);
+    window.addEventListener("online", onResume);
+    void checkBuild();
+
+    return () => {
+      disposed = true;
+      document.removeEventListener("visibilitychange", onResume);
+      window.removeEventListener("focus", onResume);
+      window.removeEventListener("pageshow", onResume);
+      window.removeEventListener("online", onResume);
+      navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
+    };
   }, []);
   return null;
 }
