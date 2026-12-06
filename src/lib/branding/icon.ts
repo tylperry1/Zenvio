@@ -99,6 +99,8 @@ export async function themeWordmarkPng(theme: SeasonalTheme | null): Promise<Buf
  * and tagline exactly as designed.
  */
 const OG_LOGO = { left: 70, top: 103, width: 291, height: 72 };
+/** Bottom edge of the original lockup's text, so every theme keeps the baseline. */
+const OG_LOGO_BASELINE = OG_LOGO.top + OG_LOGO.height;
 const ogCache = new Map<string, Buffer>();
 
 export async function ogSharePng(theme: SeasonalTheme | null): Promise<Buffer> {
@@ -110,9 +112,14 @@ export async function ogSharePng(theme: SeasonalTheme | null): Promise<Buffer> {
   try {
     if (theme) {
       const trimmed = await sharp(await themeWordmarkPng(theme)).trim().png().toBuffer();
-      const height = Math.round(OG_LOGO.height * 1.06);
-      const lockup = await sharp(trimmed).resize({ height }).png().toBuffer();
+      // Scale by width, not height: a prop that rises above the mark (New Year
+      // numerals, summer sun) makes the trim taller, and scaling that to a
+      // fixed height would shrink the mark and the "zenvio" text relative to
+      // the default card. Every generated wordmark is 685px wide, so matching
+      // the width keeps the lettering identical and lets the prop grow upward.
+      const lockup = await sharp(trimmed).resize({ width: OG_LOGO.width }).png().toBuffer();
       const meta = await sharp(lockup).metadata();
+      const placedTop = OG_LOGO_BASELINE - (meta.height ?? OG_LOGO.height);
       // Clear the original lockup with the same gradient taken from just to its
       // right, then draw the themed one in the same place at the same size.
       const patch = await sharp(base)
@@ -129,7 +136,7 @@ export async function ogSharePng(theme: SeasonalTheme | null): Promise<Buffer> {
           {
             input: lockup,
             left: OG_LOGO.left,
-            top: OG_LOGO.top + Math.round((OG_LOGO.height - (meta.height ?? height)) / 2),
+            top: placedTop,
           },
         ])
         .png()

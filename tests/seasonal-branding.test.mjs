@@ -373,3 +373,47 @@ test("the tab icon and share card follow the active theme", async () => {
   assert.ok(og.includes("activeTheme"));
   assert.ok(og.includes("ogSharePng"));
 });
+
+test("every built-in theme keeps the share-card lockup aligned and unclipped", async () => {
+  const rows = [{ slug: "default", theme: null }, ...BUILTIN_THEMES.map((theme) => ({ slug: theme.slug, theme }))];
+  const boxes = [];
+  for (const { slug, theme } of rows) {
+    const card = await iconLib.ogSharePng(theme);
+    const { data, info } = await sharp(card).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    let minX = 1e9, minY = 1e9, maxX = -1, maxY = -1;
+    for (let y = 60; y < 230; y++) {
+      for (let x = 145; x < 520; x++) {
+        const i = (y * info.width + x) * 4;
+        if (data[i] > 240 && data[i + 1] > 240 && data[i + 2] > 240) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    boxes.push({ slug, minX, maxX, maxY });
+  }
+  const base = boxes[0];
+  // The lettering must not shrink when a prop makes the lockup taller: a
+  // height-based scale used to pull New Year and Summer in by 20-25px.
+  for (const box of boxes.slice(1)) {
+    assert.ok(Math.abs(box.minX - base.minX) <= 1, `${box.slug} text starts at the same x`);
+    assert.ok(Math.abs(box.maxX - base.maxX) <= 1, `${box.slug} text ends at the same x`);
+    assert.ok(Math.abs(box.maxY - base.maxY) <= 3, `${box.slug} text sits on the same baseline`);
+  }
+  // A prop must not be cut off by the generated wordmark canvas.
+  for (const theme of BUILTIN_THEMES) {
+    const png = await iconLib.themeWordmarkPng(theme);
+    const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const alphaAt = (x, y) => data[(y * info.width + x) * 4 + 3];
+    for (let x = 0; x < info.width; x++) {
+      assert.ok(alphaAt(x, 0) <= 8, `${theme.slug} prop clipped at the top`);
+      assert.ok(alphaAt(x, info.height - 1) <= 8, `${theme.slug} prop clipped at the bottom`);
+    }
+    for (let y = 0; y < info.height; y++) {
+      assert.ok(alphaAt(0, y) <= 8, `${theme.slug} prop clipped at the left`);
+      assert.ok(alphaAt(info.width - 1, y) <= 8, `${theme.slug} prop clipped at the right`);
+    }
+  }
+});

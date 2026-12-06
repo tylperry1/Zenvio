@@ -106,7 +106,7 @@ All reads and writes go through `adminSession()`; mutations also require `sameOr
 | Check | Result |
 | --- | --- |
 | `./node_modules/.bin/tsc --noEmit` | pass, 0 diagnostics |
-| `npm test` | **841 / 841 pass** |
+| `npm test` | **842 / 842 pass** |
 | `npm run build` | pass; admin page, dynamic manifest, asset route, cron route all build |
 | Resolver tests | priority conflicts, Halloween vs Fall, Thanksgiving rule, Easter computus (2026/2027), New Year wrap, time zone boundary, override + expiry, disabled themes, time-of-day, one-off windows, tie-breaking, next change, asset mapping, unsafe slug fallback, manifest/layout/admin guards |
 | Push / Wallet artwork | themed icon bytes differ from the default mark at 87px; custom overlay compositing; push payload and wallet route use the resolver; Apple pass carries supplied artwork; Google object adds `logo` only with a themed URL |
@@ -205,7 +205,7 @@ Live checks after promotion: `/`, `/accessibility`, `/legal`, `/cookies`, `/priv
 | Check | Result |
 | --- | --- |
 | `./node_modules/.bin/tsc --noEmit` | pass |
-| `npm test` | **841 / 841 pass** |
+| `npm test` | **842 / 842 pass** |
 | `npm run build` | pass |
 | New tests | themed icon bytes differ from the default mark at 87px; a custom uploaded overlay is composited into the icon; push payload and wallet route reference the shared resolver; the Apple pass icon carries the supplied artwork; the Google object adds `logo` only when given a URL |
 | Live push / Wallet issuance | **Not exercised** — there is no registered push device or live Apple/Google Wallet credential in this workspace; passes were built with generated test certificates |
@@ -224,12 +224,18 @@ Live checks after promotion: `/`, `/accessibility`, `/legal`, `/cookies`, `/priv
 - `next.config.ts` rewrites `/icon.svg` to the route and traces the seasonal PNG family for that route and `/brand/og-share.png`, so a standalone build can still read the artwork.
 - No new theme table, resolver, admin control or redesign; `src/app/layout.tsx` still advertises the same two URLs.
 
+### Alignment fix (all built-in themes)
+
+Rendering all ten built-in themes plus the default exposed one defect: the share card scaled the themed lockup by height. Themes whose prop rises above the mark (New Year `187px`, Summer `182px`, Halloween and Independence `174px` trimmed heights) therefore shrank the mark and the `zenvio` lettering to 278-299px wide, against 306px for the default. The card now scales by width (all generated wordmarks are 685px wide) and aligns the bottom of the lockup to the original text baseline, so every theme keeps the lettering at its original size and position while only the prop grows upward. The tab icon embeds each theme's 512px square icon, which is full-bleed and unaffected.
+
+Verified by rendering all eleven cards and icons offline: every card's white lettering measures the same x span (161-359), the same height (46-47px) and a baseline within 1px; no generated wordmark has artwork touching any canvas edge, so no prop is clipped. A regression test pins the alignment and edge checks.
+
 ### Verification
 
 | Check | Result |
 | --- | --- |
 | `npx tsc --noEmit` | pass |
-| `npm test` | **841 / 841 pass** |
+| `npm test` | **842 / 842 pass** |
 | `npm run build` | pass; both routes are listed as dynamic (`ƒ`) |
 | Local `next start` with no theme | `/icon.svg` returns 200 `image/svg+xml` with the original vector; `/brand/og-share.png` returns 200 `image/png`, 1200x630, byte-identical to the base file |
 | Themed render (unit test) | the Christmas card differs from the default card and stays 1200x630; the themed wordmark renders |
