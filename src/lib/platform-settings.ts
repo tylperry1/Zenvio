@@ -39,6 +39,7 @@ export const integrationFields = {
   TURNSTILE_SITE_KEY: "Cloudflare Turnstile site key (booking CAPTCHA)",
   TURNSTILE_SECRET_KEY: "Cloudflare Turnstile secret key (booking CAPTCHA)",
   GEMINI_API_KEY: "Google Gemini API key",
+  GROQ_API_KEY: "Groq API key (Zenvio HQ free inference)",
   CLOUDFLARE_AI_TOKEN: "Cloudflare Workers AI API token",
   CLOUDFLARE_ACCOUNT_ID: "Cloudflare account ID",
   TELNYX_API_KEY: "Telnyx API key",

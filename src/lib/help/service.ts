@@ -106,6 +106,11 @@ export async function helpCatalog(options: { includeBody?: boolean } = {}): Prom
           ORDER BY a.kind, a.sort_order, a.title`,
       ),
       db.query(`SELECT count(*)::int total FROM private.support_kb_articles`),
+      // A shelf is public when the shelf itself is customer-facing, or when it
+      // already holds published customer articles. Categories that predate the
+      // editorial workflow were seeded for the internal board and can still carry
+      // the legacy `internal` audience, which would otherwise hide every public
+      // article behind a 404 category page.
       db.query(
         `SELECT c.id::text, c.slug, c.name, coalesce(c.description,'') description,
                 coalesce(c.icon,'file') icon, c.sort_order,
@@ -115,6 +120,12 @@ export async function helpCatalog(options: { includeBody?: boolean } = {}): Prom
            FROM private.support_kb_categories c
            LEFT JOIN private.support_kb_articles a ON a.category_id = c.id
           WHERE c.audience IN ('customer','both')
+             OR EXISTS (
+                  SELECT 1 FROM private.support_kb_articles pub
+                   WHERE pub.category_id = c.id
+                     AND pub.status = 'published'
+                     AND pub.audience IN ('customer','both')
+                )
           GROUP BY c.id
           ORDER BY c.sort_order, c.name`,
       ),
