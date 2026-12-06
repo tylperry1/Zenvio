@@ -196,7 +196,7 @@ insert into private.support_kb_categories(name,slug,description,icon,sort_order,
   ('Integrations','integrations','Calendars, NFC Studio, marketplace fulfillment and analytics.','plug',100,'customer'),
   ('Privacy & Security','privacy-security','How your data is protected, who can see it and what to do if something looks wrong.','shield',110,'customer'),
   ('Troubleshooting','troubleshooting','Fast checks for links, calendars, email delivery and payments.','monitor',120,'customer')
-on conflict (slug) do update set name=excluded.name, description=excluded.description, icon=excluded.icon, sort_order=excluded.sort_order, audience=excluded.audience, updated_at=now();
+on conflict (slug) do update set name=excluded.name, description=excluded.description, icon=excluded.icon, sort_order=excluded.sort_order, updated_at=now();
 
 insert into private.support_kb_articles
   (slug,category_id,title,description,keywords,body,audience,featured,kind,sort_order,updated_at,status,published,published_at)
