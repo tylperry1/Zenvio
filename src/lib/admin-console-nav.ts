@@ -94,6 +94,22 @@ export const adminNavGroups: AdminNavGroup[] = [
     ],
   },
   {
+    label: "Analytics",
+    description: "Traffic, acquisition, product usage and platform health.",
+    items: [
+      {
+        id: "analytics",
+        icon: "spark",
+        label: "Analytics Center",
+        href: "/admin/analytics",
+        // Platform-wide analytics are owner-only.
+        permission: "team",
+        note: "Traffic, funnels, retention, revenue and live activity",
+        hint: "analytics website traffic acquisition funnel retention conversion links clicks mrr live health events",
+      },
+    ],
+  },
+  {
     label: "Revenue",
     description: "Prices, plans, billing and what the platform costs to run.",
     items: [

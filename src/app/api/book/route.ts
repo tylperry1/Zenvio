@@ -252,6 +252,12 @@ export async function POST(request: NextRequest) {
           console.error("Unable to record booking source");
         }),
       );
+    // Product analytics: best-effort, after the reservation is already confirmed.
+    if (result?.id)
+      after(async () => {
+        const { recordEventForSlug } = await import("@/lib/analytics/server-events");
+        await recordEventForSlug("appointment_created", host, { kind: "appointment", source: attribution.source });
+      });
     after(() => scheduleWorkflows().then(() => {}));
     after(() =>
       materializeReminders()

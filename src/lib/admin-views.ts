@@ -74,6 +74,32 @@ export const financialViews: AdminTab[] = [
   },
 ];
 
+/** Analytics Center sections. Each is a real URL so it can be bookmarked. */
+export type AnalyticsSection =
+  | "overview"
+  | "website"
+  | "acquisition"
+  | "funnels"
+  | "product"
+  | "customers"
+  | "revenue"
+  | "live"
+  | "health"
+  | "links";
+
+export const analyticsViews: AdminTab<AnalyticsSection>[] = [
+  { id: "overview", label: "Overview", href: "/admin/analytics", note: "Platform totals, trends and period comparisons" },
+  { id: "website", label: "Website", href: "/admin/analytics?tab=website", note: "Pages, referrers, devices and geography" },
+  { id: "acquisition", label: "Acquisition", href: "/admin/analytics?tab=acquisition", note: "Channels, campaigns and landing conversion" },
+  { id: "funnels", label: "Funnels", href: "/admin/analytics?tab=funnels", note: "Visitor to first appointment, stage by stage" },
+  { id: "product", label: "Product", href: "/admin/analytics?tab=product", note: "Feature usage and business adoption" },
+  { id: "customers", label: "Customers", href: "/admin/analytics?tab=customers", note: "Growth, retention cohorts and account health" },
+  { id: "revenue", label: "Revenue", href: "/admin/analytics?tab=revenue", note: "MRR, plans and billing events" },
+  { id: "live", label: "Live activity", href: "/admin/analytics?tab=live", note: "A live feed of platform events" },
+  { id: "health", label: "System health", href: "/admin/analytics?tab=health", note: "Probes, incidents and delivery failures" },
+  { id: "links", label: "Link analytics", href: "/admin/analytics?tab=links", note: "Tracked links, clicks and conversions" },
+];
+
 /** The requested view, falling back to the page's default (first) view. */
 export function resolveView<T extends AdminTab>(views: T[], requested?: string): T {
   return views.find((view) => view.id === requested) ?? views[0];

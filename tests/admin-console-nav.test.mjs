@@ -10,10 +10,10 @@ import {
 const src = fs.readFileSync("src/lib/admin-console-nav.ts", "utf8");
 const nav = fs.readFileSync("src/components/admin-navigation.tsx", "utf8");
 
-test("admin console IA groups every area into six coherent sections", () => {
+test("admin console IA groups every area into seven coherent sections", () => {
   assert.deepEqual(
     adminNavGroups.map((g) => g.label),
-    ["Overview", "Customers", "Revenue", "Commerce", "Support", "Platform"],
+    ["Overview", "Customers", "Analytics", "Revenue", "Commerce", "Support", "Platform"],
   );
   assert.equal(
     adminNavGroups.find((g) => g.items.some((i) => i.id === "health"))?.label,

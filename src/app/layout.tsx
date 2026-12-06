@@ -74,6 +74,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { themeColor: "#151B38" };
 import {LaunchBanner} from "@/components/launch-banner";
 import { PublicThemeSync } from "@/components/public-theme-sync";
+import { AnalyticsTracker } from "@/components/analytics-tracker";
 import { ThemeBootScript } from "@/components/theme-boot";
 import { ThemeProvider } from "@/components/theme-control";
 import { themeSessionActive } from "@/lib/theme-session";
@@ -91,6 +92,7 @@ export default async function RootLayout({
       {controls.bannerEnabled&&controls.banner&&<LaunchBanner text={controls.banner} date={controls.launchDate}/>}
       {children}
       <ServiceWorkerRegister />
+      <AnalyticsTracker />
       <PublicChat />
     </>
   );
