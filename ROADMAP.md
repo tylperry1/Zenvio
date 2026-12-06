@@ -289,8 +289,8 @@ That open state is not one switch. `publicPricingSurface()` enables enrollment o
 | Work | Classification |
 | --- | --- |
 | Monthly catalog, pooled allowances, promotion, legacy preservation | Verified complete in release bef68ea |
-| Credit pack review, history and checkout entry | Built, pending release QA and Stripe sandbox acceptance |
-| Recurring checkout and price synchronization | Blocked by configuration and sandbox acceptance |
+| Credit pack review, history and checkout entry | Built, including purchase history; not on sale. Credit-pack checkout needs `ADDON_BILLING_VALIDATED`, a synced Stripe price and an active current-catalog subscription, and `GET /api/pricing` still reports every add-on `available: false` |
+| Recurring checkout and price synchronization | Open in production as of 2026-12-06: paid enrollment, the launch checkout switch and `BILLING_VALIDATED` are on, Stripe sandbox and full application lifecycle acceptance are recorded, webhook coverage passes, and all eight canonical `2026-11-v4` price mappings exist. Add-on purchase stays gated by `ADDON_BILLING_VALIDATED`, and no completed sale or production smoke test is recorded yet (see the November 25–December 6 window above) |
 | Recurring storage and SMS packs | Missing implementation |
 | SMS retail activation | Blocked by provider economics and registration approval |
 | Provider cost anomaly indicators | Built, pending release QA |
