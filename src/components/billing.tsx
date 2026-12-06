@@ -30,6 +30,7 @@ import {
 } from "./ds";
 import { customerMessages } from "@/lib/customer-messages";
 import { isPaidPlan, planDisplayName } from "@/lib/pricing-catalog.mjs";
+import { HelpLink } from "@/components/help/help-link";
 
 type Data = {
   pricingSurface?: {
@@ -264,14 +265,17 @@ export function Billing() {
           title="Plan & billing"
           description="Your subscription, renewal details, and invoices in one place."
           actions={
-            <button
-              type="button"
-              className="ds-btn"
-              disabled={busy}
-              onClick={() => load().catch((e) => setError(e.message))}
-            >
-              Refresh status
-            </button>
+            <>
+              <HelpLink topic="billing" from="/app/billing" />
+              <button
+                type="button"
+                className="ds-btn"
+                disabled={busy}
+                onClick={() => load().catch((e) => setError(e.message))}
+              >
+                Refresh status
+              </button>
+            </>
           }
         />
 

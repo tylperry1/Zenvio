@@ -6,6 +6,7 @@ import { Badge, EmptyState, Kpi, Notice, PageHeader, Panel, Segmented, Skeleton,
 import { Icon } from "./icons";
 import { ShareLinkActions } from "./share-link";
 import { publicShareOrigin } from "@/lib/share";
+import { HelpLink } from "@/components/help/help-link";
 
 type Link = { label: string; url: string };
 type Profile = {
@@ -171,7 +172,8 @@ export function SmartCards({ initialTab = "profile", hub = false }: { initialTab
             : "A digital business profile for tap-to-share NFC cards, QR codes and your email signature. Update it anytime; cards keep working."
         }
         actions={
-          <div className="ds-page-actions" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <div className="ds-page-actions" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <HelpLink topic="smartCard" from="/app/smart-cards" />
             <a className="ds-btn primary sm" href={hub ? "/app/identity/nfc" : "/app/smart-cards/nfc-studio"}>
               <Icon name="nfc" size={14} /> NFC Studio
             </a>

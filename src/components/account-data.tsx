@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Icon } from "./icons";
 import { Modal } from "./modal";
+import { HelpLink } from "@/components/help/help-link";
 
 type Blocker = { id: string; message: string; href?: string };
 
@@ -34,7 +35,10 @@ export function AccountData() {
   }
   return (
     <section className="panel account-data" aria-labelledby="account-data-title">
-      <h2 id="account-data-title">Your data</h2>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+        <h2 id="account-data-title">Your data</h2>
+        <HelpLink topic="profile" from="/app/settings" />
+      </div>
       <p>
         Download everything in your workspace — profile, appointment types, appointments, clients, and
         document and payment history — as a JSON file.

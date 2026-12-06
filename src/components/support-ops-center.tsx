@@ -9,6 +9,8 @@ import {
   type SupportStatus,
 } from "@/lib/support-options";
 import { Badge, EmptyState, Kpi, Notice, PageHeader, SearchField, Skeleton, relativeTime, type Tone } from "./ds";
+import { HelpKbAdmin } from "./help-kb-admin";
+import { SupportDirectorPanel } from "./support-director-panel";
 import { Icon } from "./icons";
 
 type Metrics = {
@@ -97,7 +99,9 @@ function openPopOut(ticket?: string | null) {
 
 export function SupportOpsCenter({ popout = false }: { popout?: boolean }) {
   // Pop-out is a ticket workspace — land on the queue, not the KPI dashboard.
-  const [tab, setTab] = useState<"dashboard" | "queue" | "analytics" | "kb" | "config">(popout ? "queue" : "dashboard");
+  const [tab, setTab] = useState<"dashboard" | "queue" | "director" | "analytics" | "kb" | "config">(
+    popout ? "queue" : "dashboard",
+  );
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [caps, setCaps] = useState<SupportCapability[]>([]);
   const [tickets, setTickets] = useState<TicketRow[]>([]);
@@ -106,7 +110,6 @@ export function SupportOpsCenter({ popout = false }: { popout?: boolean }) {
   const [active, setActive] = useState<string | null>(null);
   const [detail, setDetail] = useState<OpsTicket | null>(null);
   const [analytics, setAnalytics] = useState<Record<string, unknown> | null>(null);
-  const [kb, setKb] = useState<{ articles: { id: string; title: string; audience: string; published: boolean }[] } | null>(null);
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
   const [view, setView] = useState("");
@@ -192,17 +195,6 @@ export function SupportOpsCenter({ popout = false }: { popout?: boolean }) {
       .catch((e) => setError(e.message));
   }, [tab]);
 
-  useEffect(() => {
-    if (tab !== "kb") return;
-    void fetch("/api/admin/support-ops?view=kb&audience=all", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((d) => {
-        if (d.error) throw new Error(d.error);
-        setKb(d);
-      })
-      .catch((e) => setError(e.message));
-  }, [tab]);
-
   const select = (id: string | null) => {
     setActive(id);
     const url = new URL(window.location.href);
@@ -243,12 +235,14 @@ export function SupportOpsCenter({ popout = false }: { popout?: boolean }) {
           [
             ["dashboard", "Dashboard"],
             ["queue", "Tickets"],
+            ["director", "Operations Director"],
             ["analytics", "Analytics"],
             ["kb", "Knowledge base"],
             ["config", "Configuration"],
           ] as const
         )
           .filter(([id]) => id !== "analytics" || can("analytics") || caps.length === 0)
+          .filter(([id]) => id !== "director" || can("inbox") || caps.length === 0)
           .filter(([id]) => id !== "config" || can("sla_manage") || can("agent_manage") || caps.length === 0)
           .map(([id, label]) => (
             <button key={id} type="button" className={tab === id ? "active" : ""} onClick={() => setTab(id)}>
@@ -354,6 +348,7 @@ export function SupportOpsCenter({ popout = false }: { popout?: boolean }) {
                 can={can}
                 onBack={() => select(null)}
                 onPopOut={() => openPopOut(active)}
+                onDirector={() => setTab("director")}
                 onRefresh={async () => {
                   await loadTicket(active);
                   await loadQueue();
@@ -384,24 +379,16 @@ export function SupportOpsCenter({ popout = false }: { popout?: boolean }) {
         </div>
       )}
 
+      {tab === "director" && <SupportDirectorPanel ticketId={active} onOpenTicket={(id) => select(id)} />}
+
       {tab === "kb" && (
         <div className="soc-kb">
-          <PageHeader eyebrow="Knowledge" title="Knowledge base" description="Internal and customer-facing articles." />
-          {!kb?.articles?.length ? (
-            <EmptyState icon="edit" title="No articles yet">
-              Authorized admins can publish help articles from configuration tools.
-            </EmptyState>
-          ) : (
-            <ul className="soc-kb-list">
-              {kb.articles.map((a) => (
-                <li key={a.id}>
-                  <b>{a.title}</b>
-                  <Badge tone={a.published ? "success" : "neutral"}>{a.published ? "Published" : "Draft"}</Badge>
-                  <small>{a.audience}</small>
-                </li>
-              ))}
-            </ul>
-          )}
+          <PageHeader
+            eyebrow="Knowledge"
+            title="Knowledge base"
+            description="Author the customer Help Center: articles, FAQs, announcements, categories and revision history."
+          />
+          <HelpKbAdmin />
         </div>
       )}
 
@@ -420,12 +407,14 @@ function TicketWorkspace({
   can,
   onBack,
   onPopOut,
+  onDirector,
   onRefresh,
 }: {
   data: OpsTicket;
   can: (c: SupportCapability) => boolean;
   onBack: () => void;
   onPopOut: () => void;
+  onDirector: () => void;
   onRefresh: () => Promise<void>;
 }) {
   const t = data.ticket;
@@ -492,6 +481,9 @@ function TicketWorkspace({
             ))}
           </ul>
           <div className="soc-actions">
+            <button type="button" className="ds-btn" onClick={onDirector}>
+              <Icon name="sparkles" size={14} /> Ops Director
+            </button>
             <Link className="ds-btn primary" href={`/admin/support?ticket=${t.id}`}>
               Reply in inbox
             </Link>

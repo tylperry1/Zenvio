@@ -1,0 +1,71 @@
+/* Seasonal brand lockups.
+   The provider renders the light and reversed artwork in the same logo slot;
+   these rules choose one, so dark chrome and light chrome each get a legible
+   version of the same seasonal asset without a client-side theme read. */
+
+.brand-logo {
+  min-width: 0;
+  position: relative;
+  isolation: isolate;
+}
+
+/* The sprite canvas is 120% of the lockup (1152/960) and 129.7% of the symbol
+   (332/256); centring it makes the transparent dead zone coincide with the
+   artwork, so decorations peek out without moving or scaling the logo. */
+.brand-logo img.brand-accent {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 120%;
+  height: auto;
+  max-width: none;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  user-select: none;
+  z-index: 0;
+}
+
+.brand-logo.logo-compact img.brand-accent {
+  width: 129.7%;
+}
+
+.brand-logo img.brand-logo-light,
+.brand-logo img.brand-logo-dark {
+  position: relative;
+  z-index: 1;
+}
+
+.brand-logo img.brand-logo-dark {
+  display: none;
+}
+
+html[data-theme="dark"] .brand-logo:not(.logo-light) img.brand-logo-light {
+  display: none;
+}
+
+html[data-theme="dark"] .brand-logo:not(.logo-light) img.brand-logo-dark {
+  display: block;
+}
+
+.brand-logo.logo-light img.brand-logo-light {
+  display: none;
+}
+
+.brand-logo.logo-light img.brand-logo-dark {
+  display: block;
+}
+
+/* Dark surfaces inside an otherwise light app (workspace rail, portal chrome). */
+body :is(.portal-top, .envelope-sign-header) .logo img.brand-logo-light {
+  display: none;
+}
+
+body :is(.portal-top, .envelope-sign-header) .logo img.brand-logo-dark {
+  display: block;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .brand-logo img {
+    transition: opacity 120ms ease;
+  }
+}

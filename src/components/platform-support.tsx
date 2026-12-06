@@ -17,6 +17,7 @@ import { Modal } from "./modal";
 type Status = SupportStatus | "pending" | "needs_reply";
 type Ticket = {
   id: string;
+  ticket_number?: string;
   subject: string;
   status: Status;
   category: string;
@@ -513,6 +514,7 @@ function CustomerThread({ id, version = 0, live = "offline", onBack, onChange }:
         <div>
           <h2>{t.subject}</h2>
           <p>
+            {t.ticket_number ? `${t.ticket_number} · ` : ""}
             {supportCategoryLabel(t.category)} · started {relativeTime(t.created_at)}
           </p>
         </div>
@@ -1179,6 +1181,7 @@ function StaffThread({
           <div>
             <h2>{t.subject}</h2>
             <p>
+              {t.ticket_number ? `${t.ticket_number} · ` : ""}
               {supportCategoryLabel(t.category)} · opened {relativeTime(t.created_at)}
               {t.page ? ` · from ${t.page}` : ""}
             </p>

@@ -88,9 +88,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 }
 
 function useTheme() {
-  const value = useContext(ThemeContext);
-  if (!value) throw new Error("ThemeControl requires ThemeProvider");
-  return value;
+  return useContext(ThemeContext);
 }
 
 const labels: Record<ThemeMode, string> = {
@@ -106,7 +104,13 @@ const icons: Record<ThemeMode, string> = {
 };
 
 export function ThemeControl() {
-  const { mode, resolved, setMode } = useTheme();
+  // Admin chrome can render before (or without) a provider, for example on a
+  // signed-out request that is about to redirect. Degrade to an inert control
+  // instead of throwing and turning that redirect into a 500.
+  const theme = useTheme();
+  const mode = theme?.mode ?? "auto";
+  const resolved = theme?.resolved ?? "light";
+  const setMode = theme?.setMode ?? (() => {});
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);

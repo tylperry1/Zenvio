@@ -1,0 +1,44 @@
+{
+  "generatedAt": "2026-12-06T06:20:00.000Z",
+  "method": "axe-core 4.10.2 injected into a Playwright (Chromium) page in the cloud browser against a local production build (next start, port 3000), served through the chat preview hostname.",
+  "notAConformanceStatement": true,
+  "viewports": { "desktop": "1440x900", "mobile": "390x844" },
+  "finalRun": {
+    "desktop": [
+      { "route": "/", "name": "Marketing home", "violations": [], "rulesPassing": 34 },
+      { "route": "/pricing", "name": "Pricing", "violations": [], "rulesPassing": 28 },
+      { "route": "/legal", "name": "Legal center", "violations": [], "rulesPassing": 26 },
+      { "route": "/privacy", "name": "Privacy Policy", "violations": [], "rulesPassing": 27 },
+      { "route": "/cookies", "name": "Cookie and Tracking Policy", "violations": [], "rulesPassing": 26 },
+      { "route": "/accessibility", "name": "Accessibility statement", "violations": [], "rulesPassing": 24 },
+      { "route": "/privacy-choices", "name": "Privacy choices", "violations": [], "rulesPassing": 24 },
+      { "route": "/privacy-request", "name": "Privacy request form", "violations": [], "rulesPassing": 27 },
+      { "route": "/dpa", "name": "Data Processing Addendum", "violations": [], "rulesPassing": 26 },
+      { "route": "/terms", "name": "Terms of Service", "violations": [], "rulesPassing": 27 }
+    ],
+    "mobile": [
+      { "route": "/", "name": "Marketing home", "violations": [], "rulesPassing": 35 },
+      { "route": "/cookies", "name": "Cookie and Tracking Policy", "violations": [], "rulesPassing": 26 },
+      { "route": "/privacy-request", "name": "Privacy request form", "violations": [], "rulesPassing": 27 },
+      { "route": "/accessibility", "name": "Accessibility statement", "violations": [], "rulesPassing": 24 }
+    ]
+  },
+  "initialRun": [
+    { "rule": "color-contrast", "impact": "serious", "nodes": 38, "where": "/ (desktop and mobile)", "cause": "--mk-faint #6c7793 on white is 4.47:1 for 10.5px mono labels and row counts" },
+    { "rule": "color-contrast", "impact": "serious", "nodes": 17, "where": "/ plan comparison table heads", "cause": "#687390 on #f1f4fa is 4.28:1" },
+    { "rule": "link-in-text-block", "impact": "serious", "nodes": 55, "where": "all legal pages", "cause": "inline links distinguished by colour only" },
+    { "rule": "scrollable-region-focusable", "impact": "serious", "nodes": 1, "where": "/ at 390px", "cause": "horizontally scrollable table wrapper had no keyboard focus" }
+  ],
+  "remediation": [
+    "src/app/marketing.css: --mk-faint set to #5c6782 (5.65:1); comparison table heads use --mk-faint-strong; dark-mode mono labels use #a9b6d6 (7.84:1 on the dark panel).",
+    "src/app/legal.css: inline links in legal prose are underlined, with a thicker underline on hover.",
+    "src/components/public-pricing.tsx: the comparison table wrapper is focusable (tabIndex 0, role=region, labelled).",
+    "src/app/legal.css is now imported with the other global stylesheets in the root layout; previously it was imported after the metadata export and was not linked into prerendered HTML."
+  ],
+  "notCovered": [
+    "Authenticated workspace and Master Admin pages (no session or database in this workspace).",
+    "Manual keyboard traversal, screen-reader passes (NVDA/VoiceOver) and 200% zoom.",
+    "768px and 1024px breakpoints.",
+    "Dynamic states: modals, drawers, live activity updates, toast announcements."
+  ]
+}
