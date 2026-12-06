@@ -279,6 +279,12 @@ test("the logo everywhere reads the branding provider", () => {
   assert.ok(css.includes("logo-compact"), "compact symbol has its own overlay scale");
 });
 
+test("theme control degrades instead of throwing without a provider", () => {
+  const source = fs.readFileSync(path.resolve("src/components/theme-control.tsx"), "utf8");
+  assert.ok(!source.includes("ThemeControl requires ThemeProvider"), "signed-out admin chrome must not 500");
+  assert.ok(source.includes("theme?.mode ??"), "falls back to an inert control");
+});
+
 test("admin route enforces admin session, same-origin and safe uploads", () => {
   const source = fs.readFileSync(path.resolve("src/app/api/admin/branding/seasonal/route.ts"), "utf8");
   assert.ok(source.includes("adminSession()"));
