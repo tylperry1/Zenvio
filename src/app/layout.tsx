@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { Instrument_Sans, Instrument_Serif, Inter } from "next/font/google";
 import { ServiceWorkerRegister } from "@/components/pwa";
 import { PublicChat } from "@/components/public-chat";
 import "./globals.css";
@@ -8,6 +8,20 @@ const inter = Inter({
   subsets: ["latin"],
   display: "swap",
   variable: "--font-inter",
+});
+
+const instrumentSans = Instrument_Sans({
+  subsets: ["latin"],
+  display: "swap",
+  variable: "--font-instrument-sans",
+});
+
+const instrumentSerif = Instrument_Serif({
+  subsets: ["latin"],
+  weight: "400",
+  style: ["normal", "italic"],
+  display: "swap",
+  variable: "--font-instrument-serif",
 });
 import "./platform.css";
 import "./refinements.css";
@@ -24,6 +38,7 @@ import "./growth-suite.css";
 import "./rebrand.css";
 import "./profile-studio.css";
 import "./public-site.css";
+import "./heading-type.css";
 export const metadata: Metadata = {
   title: {
     default: "Zenvio — Good things, on the calendar.",
@@ -101,7 +116,7 @@ export default async function RootLayout({
     </>
   );
   return (
-    <html lang="en" className={inter.variable} suppressHydrationWarning>
+    <html lang="en" className={`${inter.variable} ${instrumentSans.variable} ${instrumentSerif.variable}`} suppressHydrationWarning>
       <body data-smart-cards={String(controls.features.smartCards)} data-growth={String(controls.features.growth)} data-assistant={String(controls.features.assistant)} suppressHydrationWarning>
         {/* Boot on every route so public pages honor stored/system theme on first paint. */}
         <ThemeBootScript />
@@ -117,4 +132,3 @@ export default async function RootLayout({
     </html>
   );
 }
-

@@ -1,0 +1,68 @@
+/* ============================================================
+   Zenvio — shared display type for every marketing page.
+
+   The serif display face + sans body used on the landing concept.
+   Scoped to public marketing wrappers only, so the signed-in
+   workspace keeps its existing type.
+   ============================================================ */
+
+:root {
+  --font-display: var(--font-instrument-serif), Georgia, "Times New Roman",
+    serif;
+  --font-body-marketing: var(--font-instrument-sans), var(--font-inter),
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial,
+    sans-serif;
+}
+
+html :is(.marketing-v3, .zv-site-page, .hc-page) {
+  font-family: var(--font-body-marketing);
+}
+
+/* Display headings: one weight, tight tracking, editorial feel. */
+html :is(.marketing-v3, .zv-site-page, .hc-page) :is(h1, h2, h3) {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-synthesis: none;
+  letter-spacing: -0.012em;
+}
+
+html :is(.marketing-v3, .zv-site-page, .hc-page) h1 {
+  line-height: 0.98;
+  letter-spacing: -0.015em;
+}
+
+html :is(.marketing-v3, .zv-site-page, .hc-page) h2 {
+  line-height: 1.04;
+}
+
+html :is(.marketing-v3, .zv-site-page, .hc-page) h3 {
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+}
+
+/* Italic accent on the highlighted phrase of a heading. */
+html :is(.marketing-v3, .zv-site-page, .hc-page) :is(h1, h2, h3) em {
+  font-style: italic;
+  letter-spacing: -0.01em;
+}
+
+/* Small labels, eyebrows and data stay in the sans face. */
+html
+  :is(.marketing-v3, .zv-site-page, .hc-page)
+  :is(
+    .eyebrow,
+    .mk-eyebrow,
+    .pill,
+    .badge,
+    .tag,
+    .label,
+    .meta,
+    .mk-stat,
+    button,
+    input,
+    select,
+    textarea
+  ) {
+  font-family: var(--font-body-marketing);
+  font-style: normal;
+}
