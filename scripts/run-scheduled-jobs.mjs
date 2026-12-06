@@ -33,6 +33,35 @@ async function run() {
   if (!response.ok)
     throw Error("Scheduled endpoint returned HTTP " + response.status);
   const result = await response.json();
+  // Zenvio HQ: the same trusted workflow identity drains the durable agent
+  // queue. Verification runs must stay read-only, and failures here never block
+  // the delivery pipeline below. Only aggregate counts are logged.
+  if (!probe)
+  try {
+    const hq = await fetch(audience + "?hq=1", {
+      headers: { Authorization: "Bearer " + token },
+      redirect: "error",
+      signal: AbortSignal.timeout(240000),
+    });
+    if (hq.ok) {
+      const hqResult = await hq.json();
+      const counts = hqResult?.result || {};
+      console.log(
+        "HQ worker: " +
+          JSON.stringify({
+            ran: Number(counts.ran || 0),
+            completed: Number(counts.completed || 0),
+            waiting: Number(counts.waiting || 0),
+            blocked: Number(counts.blocked || 0),
+            skipped: counts.skipped || null,
+          }),
+      );
+    } else {
+      console.error("HQ worker returned HTTP " + hq.status + ". Queued work is preserved.");
+    }
+  } catch {
+    console.error("HQ worker did not complete. Queued work is preserved for the next run.");
+  }
   if (!result.configured)
     throw Error("Resend sender or integration configuration is missing");
   if (probe && result.emailDiagnostics) {

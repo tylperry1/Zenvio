@@ -48,6 +48,15 @@ export const adminNavGroups: AdminNavGroup[] = [
         note: "Platform totals, alerts and every console area",
         hint: "dashboard overview metrics platform health home",
       },
+      {
+        id: "hq",
+        icon: "sparkles",
+        label: "Zenvio HQ",
+        href: "/hq",
+        permission: "team",
+        note: "AI directors, approvals, finance and the virtual headquarters",
+        hint: "hq headquarters ai directors agents office approvals",
+      },
     ],
   },
   {
