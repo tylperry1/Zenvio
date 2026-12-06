@@ -7,8 +7,15 @@ const config: NextConfig = {
   // pre-generated seasonal family as well.
   outputFileTracingIncludes: {
     "/api/smart-profiles/wallet/*": ["./public/brand/*.png", "./public/brand/seasonal/*.png"],
-    "/icon.svg": ["./public/brand/*.png", "./public/brand/seasonal/*.png"],
+    "/api/branding/tab-icon": ["./public/brand/*.png", "./public/brand/seasonal/*.png"],
     "/brand/og-share.png": ["./public/brand/*.png", "./public/brand/seasonal/*.png"],
+  },
+  // The tab icon resolves the active theme, so it is a route rather than a
+  // static metadata file. The public URL stays /icon.svg for metadata, bookmarks
+  // and cached links; a route folder named icon.svg is rejected as a metadata
+  // icon by the build, so the route lives under /api and is rewritten here.
+  async rewrites() {
+    return [{ source: "/icon.svg", destination: "/api/branding/tab-icon" }];
   },
   // Hard redirect (not RSC redirect()) so admin/loading.tsx cannot stream a
   // 200 on /admin/gelato before the destination settles — browser CI asserts this.

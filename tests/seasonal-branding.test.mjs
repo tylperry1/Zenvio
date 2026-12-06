@@ -358,13 +358,15 @@ test("the tab icon and share card follow the active theme", async () => {
   const wm = await sharp(wordmark).metadata();
   assert.ok(wm.width > 0 && wm.height > 0);
 
-  const tab = fs.readFileSync(path.resolve("src/app/icon.svg/route.ts"), "utf8");
+  const tab = fs.readFileSync(path.resolve("src/app/api/branding/tab-icon/route.ts"), "utf8");
   assert.ok(tab.includes("activeTheme"), "the tab icon resolves the theme per request");
   assert.ok(tab.includes("themeIconPng"), "the tab icon reuses the shared renderer");
   assert.ok(tab.includes("DEFAULT_TAB_ICON"), "the original vector is the fallback");
+  assert.ok(!fs.existsSync(path.resolve("src/app/icon.svg")), "no static metadata icon is left");
+  const nextConfig = fs.readFileSync(path.resolve("next.config.ts"), "utf8");
   assert.ok(
-    fs.statSync(path.resolve("src/app/icon.svg")).isDirectory(),
-    "the static metadata icon was replaced by the route",
+    nextConfig.includes('source: "/icon.svg", destination: "/api/branding/tab-icon"'),
+    "the public /icon.svg URL is preserved",
   );
 
   const og = fs.readFileSync(path.resolve("src/app/brand/og-share.png/route.ts"), "utf8");

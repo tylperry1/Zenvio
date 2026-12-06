@@ -218,10 +218,10 @@ Live checks after promotion: `/`, `/accessibility`, `/legal`, `/cookies`, `/priv
 
 ### Fix
 
-- `/icon.svg` is now a route (`src/app/icon.svg/route.ts`). With no theme it returns the original vector byte for byte (`DEFAULT_TAB_ICON`); with a theme it embeds that theme's square icon (`themeIconPng`) as an SVG data URI. The URL does not change, so existing metadata, bookmarks and cached links keep working.
+- `/icon.svg` is now a route (`src/app/api/branding/tab-icon/route.ts`, reached at `/icon.svg` through a rewrite in `next.config.ts`). With no theme it returns the original vector byte for byte (`DEFAULT_TAB_ICON`); with a theme it embeds that theme's square icon (`themeIconPng`) as an SVG data URI. The route sits under `/api` because a route folder literally named `icon.svg` in the app root is picked up as a Next metadata icon and fails the production build with `Can't resolve '.../src/app/icon.svg?__next_metadata__'`. The public URL does not change, so existing metadata, bookmarks and cached links keep working.
 - `/brand/og-share.png` is now a route (`src/app/brand/og-share.png/route.ts`). The original card moved to `public/brand/og-share-base.png`; the old static path was removed so it cannot shadow the route. With no theme the route returns the base file byte for byte. With a theme, `ogSharePng()` clears only the top-left lockup with the local gradient and redraws the themed white wordmark at the same size and position. The headline, gradient and tagline are untouched.
 - Both routes call `activeTheme()` per request and reuse `src/lib/branding/icon.ts`. `composeCustomWordmark()` now also serves the custom-theme wordmark for `/api/branding/asset/[slug]/[file]`, so that composition exists once rather than twice.
-- `next.config.ts` traces the seasonal PNG family for `/icon.svg` and `/brand/og-share.png`, so a standalone build can still read the artwork.
+- `next.config.ts` rewrites `/icon.svg` to the route and traces the seasonal PNG family for that route and `/brand/og-share.png`, so a standalone build can still read the artwork.
 - No new theme table, resolver, admin control or redesign; `src/app/layout.tsx` still advertises the same two URLs.
 
 ### Verification

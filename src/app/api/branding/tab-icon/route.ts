@@ -2,9 +2,10 @@
  * The browser-tab icon.
  *
  * This used to be the static `icon.svg` metadata file, which meant the tab kept
- * the default Zenvio mark while the rest of the site was themed. It is a route
- * now so it can follow the active seasonal theme; the original vector is still
- * the permanent fallback.
+ * the default Zenvio mark while the rest of the site was themed. The artwork
+ * resolves the active theme now. The route lives under /api because a directory
+ * named `icon.svg` in the app root is mistaken for a Next metadata icon file;
+ * next.config.ts rewrites the public /icon.svg URL here instead.
  */
 import { DEFAULT_TAB_ICON, themeIconPng } from "@/lib/branding/icon";
 import { activeTheme } from "@/lib/branding/store";
