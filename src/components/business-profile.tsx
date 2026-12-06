@@ -8,6 +8,7 @@ import { PageHeader } from "./app-shell";
 import { BookingDesign } from "./booking-design";
 import { Icon } from "./icons";
 import { ProfilePhoto } from "./profile-photo";
+import { SectionTabs } from "./section-tabs";
 import { ShareLinkActions } from "./share-link";
 import { SmartCards } from "./smart-cards";
 import { TimezoneSelect } from "./timezone-select";
@@ -69,17 +70,16 @@ type WorkspacePayload = {
 
 function SectionNav({ current }: { current: SectionId }) {
   return (
-    <nav className="bp-hub-nav" aria-label="Business Profile sections">
-      {sections.map((s) => (
-        <Link
-          key={s.id}
-          href={s.id === "overview" ? "/app/business-profile" : `/app/business-profile?section=${s.id}`}
-          aria-current={current === s.id ? "page" : undefined}
-        >
-          {s.label}
-        </Link>
-      ))}
-    </nav>
+    <SectionTabs
+      className="bp-hub-nav"
+      label="Business Profile sections"
+      current={current}
+      items={sections.map((s) => ({
+        id: s.id,
+        label: s.label,
+        href: s.id === "overview" ? "/app/business-profile" : `/app/business-profile?section=${s.id}`,
+      }))}
+    />
   );
 }
 
@@ -127,6 +127,7 @@ function BusinessIdentityEditor({
               bio: String(f.get("bio") || ""),
               headline: String(f.get("headline") || ""),
               company: String(f.get("company") || ""),
+              phone: String(f.get("phone") || "").trim(),
               accent_color: String(f.get("accent_color") || "#365CFF"),
             };
             setBusy(true);
@@ -168,6 +169,25 @@ function BusinessIdentityEditor({
               defaultValue={profile.company || ""}
               placeholder="Your business name (optional)"
             />
+          </label>
+          <label>
+            Business phone
+            <input
+              name="phone"
+              type="tel"
+              inputMode="tel"
+              maxLength={40}
+              defaultValue={profile.phone || ""}
+              placeholder="(555) 123-4567"
+            />
+            <small>Shown on your public profile and inherited by new digital profiles.</small>
+          </label>
+          <label>
+            Business email
+            <input value={profile.email || "Sign-in email"} readOnly disabled />
+            <small>
+              Your sign-in email is the authoritative business email. <Link href="/app?view=settings">Change it in account settings</Link>.
+            </small>
           </label>
           <label className="profile-form-colors">
             Accent color
@@ -476,6 +496,7 @@ function BusinessProfileInner() {
                         slug: next.slug,
                         headline: next.headline,
                         bio: next.bio,
+                        phone: next.phone,
                         accent: next.accent_color,
                         timezone: next.timezone,
                       }

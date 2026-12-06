@@ -374,7 +374,7 @@ export function AppShell({
   features?: Partial<Record<CustomerFeature, boolean>>;
   children: ReactNode;
 }) {
-  // Smart Cards owns the /app/identity/* digital-identity hub; the sidebar
+  // Digital Identity owns the /app/identity/* digital-identity hub; the sidebar
   // exposes it once, under Business, and the page's own tabs handle the rest.
   const access: ShellAccess = { demo, trade: jobs, marketplace, role, features, admin };
   const routePath = usePathname();

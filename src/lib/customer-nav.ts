@@ -97,12 +97,15 @@ export const customerNavGroups: CustomerNavGroup[] = [
       },
       { id: "team", label: "Team", icon: "team", href: "/app/team" },
       {
+        // One destination for the whole Digital Identity surface: profiles,
+        // Smart Cards, NFC, QR, contact exchange and analytics. The old
+        // /app/smart-cards address stays reachable as a legacy alias.
         id: "smart-cards",
-        label: "Smart Cards",
+        label: "Digital identity",
         icon: "card",
-        href: "/app/smart-cards",
+        href: "/app/identity",
         feature: "smartCards",
-        active: ["/app/smart-cards", "/app/identity"],
+        active: ["/app/identity", "/app/smart-cards"],
       },
       {
         id: "documents",
@@ -271,7 +274,7 @@ export const extraCrumbLabels: Record<string, string> = {
   "/app/feedback": "Feedback",
   "/app/support": "Support",
   "/app/assistant": "Assistant",
-  "/app/identity": "Smart Cards",
+  "/app/identity": "Digital identity",
   "/app/marketing": "Growth",
   "/app/templates": "PDF templates",
   "/marketplace/orders": "Orders",

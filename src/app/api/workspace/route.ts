@@ -426,6 +426,11 @@ export async function POST(request: NextRequest) {
             headline: string(input.headline ?? "", "headline", 120, 0),
             company: string(input.company ?? "", "business name", 80, 0),
             accent_color: accent,
+            // Only written when the caller sends it, so other profile updates
+            // never clear the business phone.
+            ...(input.phone !== undefined
+              ? { phone: string(input.phone ?? "", "business phone", 40, 0) }
+              : {}),
           },
           "PATCH",
         );

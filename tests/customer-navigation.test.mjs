@@ -66,7 +66,7 @@ test("the primary structure follows the customer job", () => {
 test("role and launch visibility never exposes a destination the user cannot use", () => {
   const base = { trade: false, marketplace: false, role: "staff", features: { smartCards: false, growth: false } };
   const labels = nav.visibleNavGroups(base).flatMap((group) => group.items.map((item) => item.label));
-  assert.ok(!labels.includes("Smart Cards"), "disabled Smart Cards feature is hidden");
+  assert.ok(!labels.includes("Digital identity"), "disabled Digital identity feature is hidden");
   assert.ok(!labels.includes("Growth"), "disabled Growth feature is hidden");
   assert.ok(!labels.includes("Jobs & estimates"), "trade-only job tools stay hidden");
   assert.ok(!labels.includes("Marketplace"), "hidden storefront stays hidden");
@@ -74,7 +74,7 @@ test("role and launch visibility never exposes a destination the user cannot use
 
   const owner = nav.visibleNavGroups({ ...base, trade: true, marketplace: true, role: "owner", features: { smartCards: true, growth: true } })
     .flatMap((group) => group.items.map((item) => item.label));
-  for (const label of ["Smart Cards", "Growth", "Jobs & estimates", "Marketplace"]) assert.ok(owner.includes(label), label);
+  for (const label of ["Digital identity", "Growth", "Jobs & estimates", "Marketplace"]) assert.ok(owner.includes(label), label);
 
   const gated = { id: "owners", label: "Owners", icon: "shield", href: "/app", roles: ["owner"] };
   assert.equal(nav.navItemVisible(gated, { role: "staff" }), false);
