@@ -338,3 +338,36 @@ test("admin route enforces admin session, same-origin and safe uploads", () => {
   const nav = fs.readFileSync(path.resolve("src/lib/admin-console-nav.ts"), "utf8");
   assert.ok(nav.includes("/admin/branding/seasonal"));
 });
+
+test("the tab icon and share card follow the active theme", async () => {
+  const theme = at("2026-12-10T12:00:00Z").theme;
+  assert.equal(theme.slug, "christmas");
+
+  const baseCard = fs.readFileSync(path.resolve("public/brand/og-share-base.png"));
+  const defaultCard = await iconLib.ogSharePng(null);
+  assert.ok(defaultCard.equals(baseCard), "the default card is the original file");
+
+  const themedCard = await iconLib.ogSharePng(theme);
+  const meta = await sharp(themedCard).metadata();
+  assert.equal(meta.width, 1200);
+  assert.equal(meta.height, 630);
+  assert.ok(!themedCard.equals(baseCard), "the seasonal card swaps the lockup");
+  assert.ok(!fs.existsSync(path.resolve("public/brand/og-share.png")), "no static card shadows the route");
+
+  const wordmark = await iconLib.themeWordmarkPng(theme);
+  const wm = await sharp(wordmark).metadata();
+  assert.ok(wm.width > 0 && wm.height > 0);
+
+  const tab = fs.readFileSync(path.resolve("src/app/icon.svg/route.ts"), "utf8");
+  assert.ok(tab.includes("activeTheme"), "the tab icon resolves the theme per request");
+  assert.ok(tab.includes("themeIconPng"), "the tab icon reuses the shared renderer");
+  assert.ok(tab.includes("DEFAULT_TAB_ICON"), "the original vector is the fallback");
+  assert.ok(
+    fs.statSync(path.resolve("src/app/icon.svg")).isDirectory(),
+    "the static metadata icon was replaced by the route",
+  );
+
+  const og = fs.readFileSync(path.resolve("src/app/brand/og-share.png/route.ts"), "utf8");
+  assert.ok(og.includes("activeTheme"));
+  assert.ok(og.includes("ogSharePng"));
+});

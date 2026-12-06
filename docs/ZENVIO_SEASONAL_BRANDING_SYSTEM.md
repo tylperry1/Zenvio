@@ -8,7 +8,7 @@
 
 - **Logo:** every placement used a single `Logo` component (`src/components/icons.tsx`) rendering four outlined SVGs — primary/reversed lockups and primary/reversed symbols. 85 references across public pages, auth, booking, smart cards, workspace and admin chrome. At discovery time the web-push notification icon and the wallet pass icon read `public/brand/icon-192.png` directly; they now resolve the active theme as well (section 16).
 - **PWA:** dynamic `src/app/manifest.ts`, `public/sw.js` (cache-first for immutable assets, network for pages and API), a registration component, and 33 pre-generated seasonal icons from the previous phase.
-- **Favicons:** static `metadata.icons` in the root layout (`/icon.svg`, `/brand/favicon-32.png`, `/brand/apple-touch-icon.png`).
+- **Favicons:** static `metadata.icons` in the root layout (`/icon.svg`, `/brand/favicon-32.png`, `/brand/apple-touch-icon.png`). The PNG entries resolve per request; the SVG tab icon and the Open Graph card were still static until section 17.
 - **Admin:** `/admin/branding/seasonal` under Platform, master-admin only (`permission: "team"`), backed by `private.seasonal_themes`, `private.seasonal_branding` and `private.seasonal_branding_history` (migration 110).
 - **Storage:** Postgres via `private.*` tables with bytea blobs already used for uploads; sharp is already a dependency (icons, artwork, image handling).
 
@@ -27,7 +27,7 @@ private.seasonal_branding_history
 src/lib/branding/engine.ts   pure calendar/priority resolver
 src/lib/branding/store.ts    cached read (8s) + writes + history
 src/lib/branding/assets.ts   asset family per theme
-src/lib/branding/icon.ts     server-side PNG for push and Wallet (shared compositor)
+src/lib/branding/icon.ts     server-side raster for push, Wallet, tab icon and share card (shared compositor)
         │
         ├── root layout → BrandingProvider → every Logo (header, footer, auth, booking, admin)
         ├── generateMetadata → favicons + apple touch icon
@@ -106,7 +106,7 @@ All reads and writes go through `adminSession()`; mutations also require `sameOr
 | Check | Result |
 | --- | --- |
 | `./node_modules/.bin/tsc --noEmit` | pass, 0 diagnostics |
-| `npm test` | **834 / 834 pass** |
+| `npm test` | **841 / 841 pass** |
 | `npm run build` | pass; admin page, dynamic manifest, asset route, cron route all build |
 | Resolver tests | priority conflicts, Halloween vs Fall, Thanksgiving rule, Easter computus (2026/2027), New Year wrap, time zone boundary, override + expiry, disabled themes, time-of-day, one-off windows, tie-breaking, next change, asset mapping, unsafe slug fallback, manifest/layout/admin guards |
 | Push / Wallet artwork | themed icon bytes differ from the default mark at 87px; custom overlay compositing; push payload and wallet route use the resolver; Apple pass carries supplied artwork; Google object adds `logo` only with a themed URL |
@@ -177,6 +177,7 @@ Automatic scheduling, manual priority, override expiry, time-zone evaluation, mo
 5. **Uploaded overlays are raster-only by design** (PNG/WebP, re-encoded). SVG is rejected rather than sanitised.
 6. **Custom overlay positioning is unchanged** (centre-dead-zone for lockups, right side for wordmark compositing); unusual uploaded artwork may need repositioning in a later iteration. Built-in themes no longer use overlays.
 7. **Artwork is captured at delivery.** A Web Push notification keeps the icon it was sent with, and a pass already installed in a phone's wallet keeps its original icon until it is re-added (Apple passes are static files; Google objects refresh the next time the owner adds the pass). Google's logo URL must be public HTTPS, so it is omitted in non-HTTPS development.
+8. **Fixed URLs are cached by third parties.** `/icon.svg` and `/brand/og-share.png` keep their URLs, so their routes send a five-minute shared cache. Browsers may keep a tab icon longer, and Slack, X, iMessage and similar services can keep an older share card until they re-scrape the page.
 
 ## 15. Deployment status
 
@@ -204,7 +205,32 @@ Live checks after promotion: `/`, `/accessibility`, `/legal`, `/cookies`, `/priv
 | Check | Result |
 | --- | --- |
 | `./node_modules/.bin/tsc --noEmit` | pass |
-| `npm test` | **834 / 834 pass** |
+| `npm test` | **841 / 841 pass** |
 | `npm run build` | pass |
 | New tests | themed icon bytes differ from the default mark at 87px; a custom uploaded overlay is composited into the icon; push payload and wallet route reference the shared resolver; the Apple pass icon carries the supplied artwork; the Google object adds `logo` only when given a URL |
 | Live push / Wallet issuance | **Not exercised** — there is no registered push device or live Apple/Google Wallet credential in this workspace; passes were built with generated test certificates |
+
+## 17. Browser-tab icon and share card (December 6, 2026)
+
+### Root cause
+
+`src/app/icon.svg` was a static Next metadata file and `public/brand/og-share.png` was a plain static asset. The root layout pointed the `icons` and `openGraph`/`twitter` metadata at those two URLs, so the tab favicon and every link preview kept the default lockup while the rest of the site resolved the active theme per request. Neither surface could see the seasonal system.
+
+### Fix
+
+- `/icon.svg` is now a route (`src/app/icon.svg/route.ts`). With no theme it returns the original vector byte for byte (`DEFAULT_TAB_ICON`); with a theme it embeds that theme's square icon (`themeIconPng`) as an SVG data URI. The URL does not change, so existing metadata, bookmarks and cached links keep working.
+- `/brand/og-share.png` is now a route (`src/app/brand/og-share.png/route.ts`). The original card moved to `public/brand/og-share-base.png`; the old static path was removed so it cannot shadow the route. With no theme the route returns the base file byte for byte. With a theme, `ogSharePng()` clears only the top-left lockup with the local gradient and redraws the themed white wordmark at the same size and position. The headline, gradient and tagline are untouched.
+- Both routes call `activeTheme()` per request and reuse `src/lib/branding/icon.ts`. `composeCustomWordmark()` now also serves the custom-theme wordmark for `/api/branding/asset/[slug]/[file]`, so that composition exists once rather than twice.
+- `next.config.ts` traces the seasonal PNG family for `/icon.svg` and `/brand/og-share.png`, so a standalone build can still read the artwork.
+- No new theme table, resolver, admin control or redesign; `src/app/layout.tsx` still advertises the same two URLs.
+
+### Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit` | pass |
+| `npm test` | **841 / 841 pass** |
+| `npm run build` | pass; both routes are listed as dynamic (`ƒ`) |
+| Local `next start` with no theme | `/icon.svg` returns 200 `image/svg+xml` with the original vector; `/brand/og-share.png` returns 200 `image/png`, 1200x630, byte-identical to the base file |
+| Themed render (unit test) | the Christmas card differs from the default card and stays 1200x630; the themed wordmark renders |
+| Cleanup | `src/app/icon.svg` and `public/brand/og-share.png` no longer exist as static files, pinned by the test above |

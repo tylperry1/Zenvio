@@ -2,10 +2,13 @@ import type { NextConfig } from "next";
 const config: NextConfig = {
   poweredByHeader: false,
   outputFileTracingRoot: process.cwd(),
-  // Wallet passes render the active seasonal icon with sharp, so the traced
-  // public artwork must include the pre-generated seasonal family as well.
+  // Wallet passes, the tab icon and the share card render the active seasonal
+  // artwork with sharp, so the traced public artwork must include the
+  // pre-generated seasonal family as well.
   outputFileTracingIncludes: {
     "/api/smart-profiles/wallet/*": ["./public/brand/*.png", "./public/brand/seasonal/*.png"],
+    "/icon.svg": ["./public/brand/*.png", "./public/brand/seasonal/*.png"],
+    "/brand/og-share.png": ["./public/brand/*.png", "./public/brand/seasonal/*.png"],
   },
   // Hard redirect (not RSC redirect()) so admin/loading.tsx cannot stream a
   // 200 on /admin/gelato before the destination settles — browser CI asserts this.

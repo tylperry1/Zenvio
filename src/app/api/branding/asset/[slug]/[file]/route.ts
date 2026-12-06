@@ -12,7 +12,7 @@ import path from "node:path";
 import type { NextRequest } from "next/server";
 import sharp from "sharp";
 import { SAFE_SLUG } from "@/lib/branding/assets";
-import { composeCustomIcon } from "@/lib/branding/icon";
+import { composeCustomIcon, composeCustomWordmark } from "@/lib/branding/icon";
 import { readThemeAsset, readThemeVersion } from "@/lib/branding/store";
 
 export const runtime = "nodejs";
@@ -36,23 +36,6 @@ function send(buffer: Buffer, etag: string, cacheable: boolean) {
   });
 }
 
-async function composeWordmark(overlay: Buffer | null, reversed: boolean) {
-  const file = reversed ? "default-wordmark-reversed.png" : "default-wordmark.png";
-  const base = await readFile(assetPath("seasonal", file));
-  if (!overlay) return base;
-  const meta = await sharp(base).metadata();
-  const width = meta.width ?? 960;
-  const height = meta.height ?? 235;
-  const paint = await sharp(overlay)
-    .resize({ width: Math.round(width * 0.34), fit: "inside", withoutEnlargement: false })
-    .png()
-    .toBuffer();
-  const paintMeta = await sharp(paint).metadata();
-  const left = Math.max(0, width - (paintMeta.width ?? 0) - Math.round(width * 0.02));
-  const top = Math.max(0, Math.round((height - (paintMeta.height ?? height)) / 2));
-  return sharp(base).composite([{ input: paint, left, top }]).png().toBuffer();
-}
-
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ slug: string; file: string }> },
@@ -71,7 +54,7 @@ export async function GET(
   try {
     if (file === "wordmark") {
       const overlay = (await readThemeAsset(slug, "wordmark_overlay"))?.data ?? null;
-      return send(await composeWordmark(overlay, reversed), etag, versioned);
+      return send(await composeCustomWordmark(overlay, reversed), etag, versioned);
     }
     if (file === "symbol") {
       const overlay = (await readThemeAsset(slug, "icon_overlay"))?.data ?? null;
