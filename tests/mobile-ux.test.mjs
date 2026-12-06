@@ -42,7 +42,100 @@ test("mobile baseline holds form controls at 16px", () => {
   const css = fs.readFileSync("src/app/mobile.css", "utf8");
   assert.match(css, /input:not\(\[type="checkbox"\]\)/, "text-like inputs are targeted");
   assert.match(css, /font-size:\s*16px\s*!important/, "the 16px floor is enforced over feature sheets");
-  assert.match(css, /@media \(max-width: 900px\), \(pointer: coarse\)/, "floor applies to phones and touch tablets");
+  assert.match(
+    css,
+    /@media \(max-width: 900px\), \(pointer: coarse\), \(any-pointer: coarse\)/,
+    "floor applies to phones and touch tablets, including a tablet on a keyboard case",
+  );
+});
+
+// --- Exhaustive control-size audit -----------------------------------------
+// Safari zooms into any focused text control that computes below 16px. Only
+// three things can escape the floor in `mobile.css`: another `!important` font
+// declaration on a more specific control selector, an inline style, or an
+// ancestor `zoom`. These checks walk every stylesheet and component instead of
+// sampling routes, so a new 12px field anywhere fails the build.
+
+const CONTROL_SUBJECT = /(^|[\s,>+~(])(input|select|textarea)\b|\[contenteditable/i;
+
+function cssRules(source) {
+  const clean = withoutComments(source);
+  const rules = [];
+  const rule = /([^{}@]+)\{([^{}]*)\}/g;
+  let match;
+  while ((match = rule.exec(clean))) rules.push({ selector: match[1].trim(), body: match[2] });
+  return rules;
+}
+
+// Font sizes declared on a control rule, as { prop, value, size }.
+function controlFontDeclarations(body) {
+  return [...body.matchAll(/(?:^|;)\s*(font-size|font)\s*:\s*([^;}]+)/g)].map(([, prop, value]) => {
+    const sizes = [...value.matchAll(/([\d.]+)(px|rem)/g)].map(([, n, unit]) => Number(n) * (unit === "rem" ? 16 : 1));
+    return { prop, value: value.trim(), size: sizes.length ? Math.min(...sizes) : null };
+  });
+}
+
+// Attribute text of every <input|select|textarea>, with braces respected so a
+// `=>` inside a handler does not end the tag early.
+function controlTags(source) {
+  const tags = [];
+  const open = /<(input|select|textarea)\b/g;
+  let match;
+  while ((match = open.exec(source))) {
+    let index = open.lastIndex;
+    let depth = 0;
+    while (index < source.length) {
+      const char = source[index];
+      if (char === "{") depth += 1;
+      else if (char === "}") depth -= 1;
+      else if (char === ">" && depth === 0) break;
+      index += 1;
+    }
+    tags.push({ tag: match[1], attributes: source.slice(open.lastIndex, index) });
+  }
+  return tags;
+}
+
+test("no stylesheet rule can size a control below the 16px floor", () => {
+  const offenders = [];
+  for (const file of walk("src").filter((f) => f.endsWith(".css"))) {
+    for (const rule of cssRules(fs.readFileSync(file, "utf8"))) {
+      if (!CONTROL_SUBJECT.test(rule.selector)) continue;
+      for (const declaration of controlFontDeclarations(rule.body)) {
+        if (declaration.prop === "font" && declaration.size === null) continue; // font: inherit
+        if (!/!important/.test(declaration.value)) continue; // the floor already outranks it
+        if (declaration.size !== null && declaration.size < 16) {
+          offenders.push(`${file}: ${rule.selector} { ${declaration.prop}: ${declaration.value} }`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(offenders, [], `!important font declarations below 16px on a control:\n${offenders.join("\n")}`);
+});
+
+test("no control carries an inline font size below 16px", () => {
+  const offenders = [];
+  for (const file of walk("src").filter((f) => /\.tsx$/.test(f))) {
+    for (const { tag, attributes } of controlTags(fs.readFileSync(file, "utf8"))) {
+      const inline = attributes.match(/fontSize:\s*([\d.]+)/);
+      if (inline && Number(inline[1]) < 16) offenders.push(`${file}: <${tag}> has fontSize: ${inline[1]}`);
+      const shorthand = attributes.match(/font:\s*["'`][^"'`]*?(\d+(?:\.\d+)?)px/);
+      if (shorthand && Number(shorthand[1]) < 16) offenders.push(`${file}: <${tag}> has font: ${shorthand[0]}`);
+    }
+  }
+  assert.deepEqual(offenders, [], `inline control font sizes below 16px:\n${offenders.join("\n")}`);
+});
+
+test("double-tap zoom is removed on every touch screen", () => {
+  const css = fs.readFileSync("src/app/mobile.css", "utf8");
+  // A double tap on a calendar cell, row or card zooms the page just like a
+  // double tap on a button; the root gesture covers surfaces that are not
+  // elements we can list. Pinch-zoom is untouched.
+  assert.match(
+    css,
+    /@media \(pointer: coarse\), \(any-pointer: coarse\) \{\s*html \{\s*touch-action: manipulation;/,
+    "the root removes double-tap zoom for coarse pointers",
+  );
 });
 
 test("full-screen sheets follow the visible viewport when Safari is zoomed", () => {
