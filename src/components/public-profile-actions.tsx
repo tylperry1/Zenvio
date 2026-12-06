@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Icon } from "./icons";
 
 const CHANNELS = ["link", "card", "qr", "nfc"] as const;
@@ -34,6 +35,22 @@ export function PublicProfileActions({
 }) {
   const channel = allowlistedVia(via);
   const tel = phone ? phone.replace(/[^\d+]/g, "") : "";
+  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+
+  async function copyProfileLink(success: string) {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/p/${slug}`);
+      track("copy_link");
+      setNotice({ text: success });
+      return true;
+    } catch {
+      setNotice({
+        text: "Couldn’t copy the link. Select the profile address in your browser instead.",
+        error: true,
+      });
+      return false;
+    }
+  }
 
   function track(action: string) {
     const payload = JSON.stringify({ action, via: channel });
@@ -82,17 +99,22 @@ export function PublicProfileActions({
         type="button"
         className="sc-secondary"
         onClick={async () => {
-          track("share");
+          setNotice(null);
           const url = `${window.location.origin}/p/${slug}`;
           try {
             if (navigator.share) {
               await navigator.share({ title: document.title, url });
-            } else {
-              await navigator.clipboard.writeText(url);
-              track("copy_link");
+              track("share");
+              setNotice({ text: "Profile shared." });
+              return;
             }
-          } catch {
-            /* user cancelled share */
+            await copyProfileLink("Link copied. Paste it wherever you want to share your profile.");
+          } catch (error) {
+            if (error instanceof DOMException && error.name === "AbortError") {
+              setNotice({ text: "Share cancelled." });
+              return;
+            }
+            await copyProfileLink("Sharing isn’t available here. Profile link copied instead.");
           }
         }}
       >
@@ -102,18 +124,25 @@ export function PublicProfileActions({
       <button
         type="button"
         className="sc-secondary"
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(`${window.location.origin}/p/${slug}`);
-            track("copy_link");
-          } catch {
-            /* clipboard unavailable */
-          }
-        }}
+        onClick={() => copyProfileLink("Profile link copied.")}
       >
         <Icon name="link" size={16} />
         Copy link
       </button>
+      {notice && (
+        <p
+          role="status"
+          aria-live="polite"
+          className="booking-field-help"
+          style={{
+            gridColumn: "1 / -1",
+            margin: 0,
+            color: notice.error ? "var(--danger, #b42318)" : undefined,
+          }}
+        >
+          {notice.text}
+        </p>
+      )}
     </div>
   );
 }

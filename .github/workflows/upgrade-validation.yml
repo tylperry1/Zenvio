@@ -31,6 +31,9 @@ jobs:
       INTEGRATION_ENCRYPTION_KEY: isolated-upgrade-encryption-secret-123456789
       WAITLIST_OFFERS_ENABLED: "true"
       TEST_REAL_POSTGRES: "true"
+      # Isolated loopback fixtures: sign-up works without a live mail provider.
+      # The application only honors this when both the database and app URL are loopback.
+      ZENVIO_ISOLATED_FIXTURES: "true"
       CRON_SECRET: isolated-upgrade-job-runner-secret
       # The assistant talks to the scripted mock model started by the 2.1 tests, never the real API.
       ANTHROPIC_BASE_URL: http://127.0.0.1:4010
@@ -76,6 +79,9 @@ jobs:
       - run: node tests/experience.integration.mjs
       - run: node tests/experience.browser.mjs
       - run: node tests/qa.browser.mjs
+      - run: node tests/interaction-repairs.browser.mjs
+      - run: node tests/mobile-assistant.browser.mjs
+      - run: node tests/mobile-fixed-surfaces.browser.mjs
       - run: node tests/staff-access.integration.mjs
       - run: node tests/smart-cards.integration.mjs
       - run: node tests/support.integration.mjs
@@ -111,6 +117,9 @@ jobs:
       INTEGRATION_ENCRYPTION_KEY: isolated-upgrade-encryption-secret-123456789
       WAITLIST_OFFERS_ENABLED: "true"
       TEST_REAL_POSTGRES: "true"
+      # Isolated loopback fixtures: sign-up works without a live mail provider.
+      # The application only honors this when both the database and app URL are loopback.
+      ZENVIO_ISOLATED_FIXTURES: "true"
       CRON_SECRET: isolated-upgrade-job-runner-secret
       # The assistant talks to the scripted mock model started by the 2.1 tests, never the real API.
       ANTHROPIC_BASE_URL: http://127.0.0.1:4010

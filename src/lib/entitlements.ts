@@ -6,11 +6,13 @@ import {
   contactAllowance,
   hasTeamWorkspaceAccess,
   isTeamCapacityPlan,
-  isV4CatalogVersion,
   planLimits,
   planLimitsFor,
   type Plan,
 } from "./entitlement-policy";
+import { featureAccess, featureAllowed, featureById } from "./feature-matrix.mjs";
+import { planDisplayName } from "./pricing-catalog.mjs";
+import { planForSubscription } from "./subscription-entitlement.mjs";
 export {
   planLimits,
   planLimitsFor,
@@ -18,63 +20,31 @@ export {
   hasTeamWorkspaceAccess,
   isTeamCapacityPlan,
 } from "./entitlement-policy";
-/**
- * Catalog version that governs a workspace’s own entitlement.
- *
- * An active grant owns its catalog. A grant without a catalog version is the
- * legacy catalog and must never borrow the catalog of a newer subscription, or
- * a legacy Business grant would silently gain v4 Team limits and seats.
- */
-export function effectiveCatalogVersion(
-  overridePlan?: string | null,
-  overrideCatalogVersion?: string | null,
-  subscriptionCatalogVersion?: string | null,
-): string | null {
-  if (overridePlan) return overrideCatalogVersion ?? null;
-  return subscriptionCatalogVersion ?? null;
-}
 export async function entitlementUsage(
   user: string,
   db: Pick<PoolClient, "query"> = getPool(),
 ) {
   const r = (
     await db.query(
-      `SELECT s.plan,s.status,s.seats,s.catalog_version,o.plan override_plan,o.catalog_version override_catalog_version,private.effective_plan(u.id) effective_plan FROM public."user" u LEFT JOIN private.subscriptions s ON s.user_id=u.id LEFT JOIN private.entitlement_overrides o ON o.user_id=u.id AND o.expires_at>now() WHERE u.id=$1`,
+      `SELECT s.plan,s.status,s.seats,s.catalog_version,s.grace_period_ends_at,o.plan override_plan,o.catalog_version override_catalog_version,private.effective_plan(u.id) effective_plan FROM public."user" u LEFT JOIN private.subscriptions s ON s.user_id=u.id LEFT JOIN private.entitlement_overrides o ON o.user_id=u.id AND o.expires_at>now() WHERE u.id=$1`,
       [user],
     )
   ).rows[0];
   const roots = (
     await db.query("SELECT * FROM private.team_entitlement_roots($1)", [user])
   ).rows;
-  let catalogVersion = effectiveCatalogVersion(
-    r?.override_plan,
-    r?.override_catalog_version,
-    r?.catalog_version,
-  ) as string | null | undefined;
+  const catalogVersion = r?.override_plan
+    ? r?.override_catalog_version ?? null
+    : r?.catalog_version ?? null;
   const plan = (r?.effective_plan ||
     r?.override_plan ||
-    (["active", "trialing"].includes(r?.status) ? r?.plan : "free")) as Plan;
-  // Members inherit the owner's catalog with the inherited plan (v4 Team=business).
-  // Personal subscription catalog alone would leave isTeamCapacityPlan false → 1 seat / wrong limits.
-  // Only inherited plans borrow the owner’s catalog; an explicit grant on this
-  // account stays authoritative.
-  if (
-    roots.length &&
-    !r?.override_plan &&
-    ["team", "teams", "business"].includes(plan) &&
-    !isTeamCapacityPlan(plan, catalogVersion)
-  ) {
-    const root =
-      roots.find((row) => row.owner_id === user && row.catalog_version) ||
-      roots.find((row) => isTeamCapacityPlan(plan, row.catalog_version)) ||
-      roots.find((row) => row.catalog_version) ||
-      roots[0];
-    if (root?.catalog_version) catalogVersion = root.catalog_version;
-  }
+    planForSubscription({
+      plan: r?.plan,
+      status: r?.status,
+      gracePeriodEndsAt: r?.grace_period_ends_at,
+    })) as Plan;
   const effective: Plan =
-    (Object.hasOwn(planLimits, plan) ||
-      (isV4CatalogVersion(catalogVersion) &&
-        ["starter", "professional", "business", "enterprise", "free"].includes(plan))) &&
+    Object.hasOwn(planLimits, plan) &&
     !(
       ["teams", "team"].includes(plan) &&
       !r?.effective_plan &&
@@ -83,16 +53,14 @@ export async function entitlementUsage(
     )
       ? plan
       : "free";
-  let seats = isTeamCapacityPlan(effective, catalogVersion)
-    ? Math.max(3, r?.seats || 3)
-    : 1;
+  let seats = isTeamCapacityPlan(effective) ? Math.max(3, r?.seats || 3) : 1;
   const u = (
     await db.query(
       `SELECT (SELECT count(*)::int FROM public.event_types e WHERE user_id=$1 AND active AND deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM private.team_event_staff s WHERE s.personal_event_id=e.id)) types,(SELECT count(*)::int FROM private.google_calendar_connections WHERE user_id=$1) calendars,(SELECT count(*)::int FROM private.signature_envelopes WHERE user_id=$1 AND created_at>=date_trunc('month',now()))+(SELECT count(*)::int FROM private.signing_documents WHERE user_id=$1 AND created_at>=date_trunc('month',now())) envelopes,(SELECT count(*)::int FROM private.workflow_rules WHERE user_id=$1 AND enabled) workflows,(SELECT count(*)::int FROM public.contacts WHERE user_id=$1) contacts`,
       [user],
     )
   ).rows[0];
-  if (isTeamCapacityPlan(effective, catalogVersion) && roots.length)
+  if (isTeamCapacityPlan(effective) && roots.length)
     seats = roots.find((r) => r.owner_id === user)?.seats || roots[0].seats;
   const unlimitedSeats = roots.length > 0 && Boolean((await db.query(
     "SELECT 1 FROM private.platform_roles WHERE user_id=ANY($1::uuid[]) AND enabled LIMIT 1",
@@ -117,9 +85,9 @@ export async function entitlementUsage(
   const { customer: _customer, subscription: _subscription, ...envelope } = await envelopeBudget(user, db);
   u.envelopes = envelope.sent;
   const limits = {
-    ...planLimitsFor(effective, catalogVersion),
+    ...planLimitsFor(effective),
     envelopes: envelope.included,
-    contacts: contactAllowance(effective, catalogVersion),
+    contacts: contactAllowance(effective),
   };
   return {
     envelope,
@@ -132,7 +100,8 @@ export async function entitlementUsage(
     seats,
     limits,
     usage: u,
-    paidEnrollmentEnabled: false,
+    // One matrix decides which plan includes each enforced product surface.
+    features: featureAccess(effective),
   };
 }
 export async function requireCapacity(
@@ -175,7 +144,31 @@ export async function requireCapacity(
   return state;
 }
 
-/** Server-side CRM contact capacity for v4 catalogs. Legacy accounts are skipped. */
+/**
+ * Server-side feature gate for a plan-differentiated product surface.
+ *
+ * Resolves the caller's effective entitlement (subscription, team root,
+ * expiring override or platform grant) with the same resolver every other
+ * capacity and allowance check uses. A feature is granted only when the
+ * resolved plan includes it, so a client-side flag can never unlock it.
+ */
+export async function requireFeature(
+  user: string,
+  feature: string,
+  db: Pick<PoolClient, "query"> = getPool(),
+) {
+  const state = await entitlementUsage(user, db);
+  if (!featureAllowed(state.plan, feature)) {
+    const minimum = featureById(feature)?.minimumPlan || "starter";
+    throw new ApiError(
+      `This feature is included with the ${planDisplayName(minimum)} plan. Your workspace is on ${planDisplayName(state.plan)}. Review Plan & billing to upgrade.`,
+      403,
+    );
+  }
+  return state;
+}
+
+/** Server-side CRM contact capacity for the resolved plan. */
 export async function requireContactCapacity(db: PoolClient, user: string, additional = 1) {
   const roots = (
     await db.query("SELECT * FROM private.team_entitlement_roots($1)", [user])

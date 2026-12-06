@@ -187,7 +187,7 @@ export function EntitlementAdmin() {
         <Panel
           flush
           title="Stripe price mapping"
-          description="Live v3 Individual and Teams prices are versioned in Billing & revenue. v4 plans are preview-only. Legacy mappings below still apply to grandfathered checkouts."
+          description="Every plan in the single catalog maps to its Stripe price here. Older mapped prices stay listed so grandfathered subscriptions keep renewing; nothing here changes an existing subscription."
         >
           {!data ? (
             <div className="ent-pad">

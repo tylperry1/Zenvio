@@ -33,7 +33,7 @@ try {
         if(route==="/pricing") {
           // The public page shows the proposed v4 catalog while paid enrollment stays gated.
           assert.equal(await page.getByText("Upcoming plans", {exact:true}).count(), 1);
-          assert.equal(await page.getByText(/These plans aren’t open for paid signup yet/).count(), 3);
+          assert.equal(await page.getByText(/Paid signup isn’t open yet/).count(), 3);
           assert.ok(await page.getByText("$9.99", {exact:true}).count() >= 1);
           assert.ok(await page.getByText("$19.99", {exact:true}).count() >= 1);
           assert.ok(await page.getByText("$34.99", {exact:true}).count() >= 1);
@@ -121,8 +121,9 @@ try {
         assert.equal(await page.getByText("Application error",{exact:true}).count(),0,route);
         if(route==="/admin/billing"){
           await page.getByRole("heading",{name:"Billing & catalog",exact:true}).waitFor();
-          await page.getByRole("button",{name:"Save draft",exact:true}).waitFor();
-          assert.ok(await page.getByLabel(/Professional plan/i).count(),"Billing draft should expose dollar plan inputs");
+          await page.getByRole("heading",{name:"Billing & revenue",exact:true}).waitFor();
+          await page.getByRole("heading",{name:"Catalog ↔ Stripe mapping",exact:true}).waitFor();
+          assert.equal(await page.getByRole("button",{name:"Save draft",exact:true}).count(),0,"Billing catalog must not expose a price editor");
         }
         if(route === "/app/clients" && width <= 640) {
           const clientOverflow=await page.locator(".client-table-wrap").evaluate(n=>n.scrollWidth-n.clientWidth);
@@ -256,7 +257,7 @@ try {
   await adminMenu.getByRole("navigation", { name: "Revenue", exact: true }).getByRole("link", { name: "Subscriptions" }).waitFor();
   await billingToggle.click();
   await adminMenu.getByRole("textbox", { name: "Filter admin sections" }).fill("supplier");
-  await adminMenu.getByRole("link", { name: "Suppliers & fulfillment" }).waitFor();
+  await adminMenu.getByRole("link", { name: "Suppliers & fulfillment", exact: true }).waitFor();
   await adminMenu.getByRole("textbox", { name: "Filter admin sections" }).press("Escape");
   await adminMenu.screenshot({ path: "test-results/admin-menu-desktop.png" });
   await adminMenu.setViewportSize({ width: 390, height: 844 });
@@ -292,7 +293,7 @@ try {
 
   await adminMenu.setViewportSize({width:1440,height:1000});
   await adminMenu.goto(origin+"/admin/suppliers");
-  const platformMenu=adminMenu.getByRole("navigation",{name:"Platform & Modules",exact:true});
+  const platformMenu=adminMenu.getByRole("navigation",{name:"Commerce",exact:true});
   assert.equal(await platformMenu.locator('a[href="/admin/gelato"]').count(),0);
   await adminMenu.getByRole("navigation",{name:"Supplier sections"}).getByRole("link",{name:"Integrations",exact:true}).click();
   await adminMenu.getByRole("heading",{name:"Gelato",exact:true}).waitFor();

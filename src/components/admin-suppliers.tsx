@@ -72,26 +72,28 @@ export function AdminSuppliers() {
 
   async function load() {
     const r = await fetch("/api/admin/suppliers", { cache: "no-store" });
-    const d = await r.json();
+    const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || "Unable to load suppliers.");
     setData(d);
   }
   useEffect(() => {
     load().catch((e) => setError(e.message));
   }, []);
-  async function act(payload: Record<string, unknown>, success: string) {
+  async function act(payload: Record<string, unknown>, success: string, onError?: (message: string) => void) {
     setBusy(true);
     setError("");
     setNotice("");
     try {
       const r = await fetch("/api/admin/suppliers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-      const d = await r.json();
+      const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || "Unable to save.");
       await load();
       setNotice(success);
       return d as Record<string, unknown>;
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to save.");
+      const message = e instanceof Error ? e.message : "Unable to save.";
+      if (onError) onError(message);
+      else setError(message);
       return null;
     } finally {
       setBusy(false);
@@ -216,9 +218,9 @@ export function AdminSuppliers() {
           data={data}
           busy={busy}
           act={act}
-          onCreated={(id) => {
+          onCreated={() => {
             setCreating(false);
-            setOpenId(id);
+            setOpenId(null);
           }}
           onClose={() => {
             setOpenId(null);
@@ -230,7 +232,7 @@ export function AdminSuppliers() {
   );
 }
 
-type Act = (payload: Record<string, unknown>, success: string) => Promise<Record<string, unknown> | null>;
+type Act = (payload: Record<string, unknown>, success: string, onError?: (message: string) => void) => Promise<Record<string, unknown> | null>;
 
 function SupplierDrawer({ supplier, data, busy, act, onClose, onCreated }: { supplier: Supplier | null; data: Data; busy: boolean; act: Act; onClose: () => void; onCreated: (id: string) => void }) {
   const [section, setSection] = useState<"overview" | "terms" | "activity">("overview");
@@ -257,6 +259,8 @@ function SupplierDrawer({ supplier, data, busy, act, onClose, onCreated }: { sup
   }));
   const [stage, setStage] = useState(supplier?.pipeline_status || "identified");
   const [stageNote, setStageNote] = useState("");
+  const [err, setErr] = useState("");
+  const [localNotice, setLocalNotice] = useState("");
   const [note, setNote] = useState({ kind: "note", body: "", url: "" });
   const [contact, setContact] = useState({ name: "", role: "", email: "", phone: "" });
   const [scores, setScores] = useState<Record<string, string>>(() =>
@@ -270,9 +274,17 @@ function SupplierDrawer({ supplier, data, busy, act, onClose, onCreated }: { sup
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  async function run(payload: Record<string, unknown>, success: string) {
+    setErr("");
+    setLocalNotice("");
+    const result = await act(payload, success, setErr);
+    if (result) setLocalNotice(success);
+    return result;
+  }
+
   async function save() {
     const fee = form.monthly_fee.trim();
-    const d = await act(
+    const d = await run(
       { action: "save", id: supplier?.id, ...form, monthly_fee_cents: fee === "" ? null : Math.round(Number(fee) * 100) },
       supplier ? "Supplier details saved." : "Supplier added.",
     );
@@ -297,6 +309,11 @@ function SupplierDrawer({ supplier, data, busy, act, onClose, onCreated }: { sup
           </div>
         )}
         <div className="ds-drawer-body">
+          {(err || localNotice) && (
+            <div style={{ position: "sticky", top: 0, zIndex: 2 }}>
+              {err ? <Notice tone="danger">{err}</Notice> : <Notice tone="success">{localNotice}</Notice>}
+            </div>
+          )}
           {supplier && section === "overview" && (
             <div className="sp-stage">
               <label className="ds-field">
@@ -318,7 +335,7 @@ function SupplierDrawer({ supplier, data, busy, act, onClose, onCreated }: { sup
               <button
                 className="ds-btn primary"
                 disabled={busy || stage === supplier.pipeline_status}
-                onClick={() => void act({ action: "status", id: supplier.id, status: stage, note: stageNote }, "Pipeline stage updated.").then((d) => d && setStageNote(""))}
+                onClick={() => void run({ action: "status", id: supplier.id, status: stage, note: stageNote }, "Pipeline stage updated.").then((d) => d && setStageNote(""))}
               >
                 Update stage
               </button>
@@ -479,7 +496,7 @@ function SupplierDrawer({ supplier, data, busy, act, onClose, onCreated }: { sup
                   </label>
                 ))}
               </div>
-              <button className="ds-btn" disabled={busy} onClick={() => void act({ action: "scorecard", id: supplier.id, scores }, "Scorecard saved.")}>
+              <button className="ds-btn" disabled={busy} onClick={() => void run({ action: "scorecard", id: supplier.id, scores }, "Scorecard saved.")}>
                 Save scorecard
               </button>
             </div>
@@ -496,7 +513,7 @@ function SupplierDrawer({ supplier, data, busy, act, onClose, onCreated }: { sup
                         <b>{c.name}</b>
                         <small>{[c.role, c.email, c.phone].filter(Boolean).join(" · ")}</small>
                       </span>
-                      <button className="ds-btn sm ghost" disabled={busy} onClick={() => void act({ action: "remove-contact", contactId: c.id }, "Contact removed.")} aria-label={`Remove ${c.name}`}>
+                      <button className="ds-btn sm ghost" disabled={busy} onClick={() => void run({ action: "remove-contact", contactId: c.id }, "Contact removed.")} aria-label={`Remove ${c.name}`}>
                         <Icon name="close" size={14} />
                       </button>
                     </li>
@@ -514,7 +531,7 @@ function SupplierDrawer({ supplier, data, busy, act, onClose, onCreated }: { sup
               <button
                 className="ds-btn sm"
                 disabled={busy || !contact.name.trim()}
-                onClick={() => void act({ action: "contact", id: supplier.id, ...contact }, "Contact added.").then((d) => d && setContact({ name: "", role: "", email: "", phone: "" }))}
+                onClick={() => void run({ action: "contact", id: supplier.id, ...contact }, "Contact added.").then((d) => d && setContact({ name: "", role: "", email: "", phone: "" }))}
               >
                 Add contact
               </button>
@@ -533,7 +550,7 @@ function SupplierDrawer({ supplier, data, busy, act, onClose, onCreated }: { sup
               <button
                 className="ds-btn sm primary"
                 disabled={busy || !note.body.trim()}
-                onClick={() => void act({ action: "note", id: supplier.id, ...note }, "Activity logged.").then((d) => d && setNote({ kind: "note", body: "", url: "" }))}
+                onClick={() => void run({ action: "note", id: supplier.id, ...note }, "Activity logged.").then((d) => d && setNote({ kind: "note", body: "", url: "" }))}
               >
                 Log activity
               </button>

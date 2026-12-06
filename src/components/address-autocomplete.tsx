@@ -113,6 +113,7 @@ export function AddressAutocomplete({
     onChange(next);
     setSuggestions([]);
     setOpen(false);
+    setMessage("");
     const seq = ++validateSeq.current;
     try {
       const r = await fetch("/api/address/validate", {
@@ -130,10 +131,17 @@ export function AddressAutocomplete({
           street2: d.address.street2 || next.street2,
           accessInstructions: value.accessInstructions || next.accessInstructions || "",
         });
-        if (d.message) setMessage(d.message);
+        setMessage(d.message || "");
+      } else {
+        setMessage(
+          d.error
+            ? `Address couldn’t be validated: ${d.error}`
+            : "Address couldn’t be validated. Check the details before saving.",
+        );
       }
     } catch {
-      /* keep selected suggestion */
+      if (seq !== validateSeq.current || latestStreet.current !== next.street) return;
+      setMessage("Address couldn’t be validated. Check the details before saving.");
     }
   }
 
@@ -281,7 +289,7 @@ export function AddressAutocomplete({
         <small className="booking-field-help">Using: {value.formatted}</small>
       )}
       {(message || busy) && (
-        <small className="booking-field-help">
+        <small className="booking-field-help" role="status" aria-live="polite">
           {busy ? "Looking up addresses…" : message}
         </small>
       )}

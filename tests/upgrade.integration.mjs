@@ -193,7 +193,9 @@ try {
   );
   const usage = (await request("/api/usage", null, alice.cookie)).data;
   assert.equal(usage.plan, "free");
-  assert.equal(usage.limits.envelopes, 5);
+  // The unified billing catalog gives Free no included envelopes; sends require
+  // a paid plan or prepaid credits.
+  assert.equal(usage.limits.envelopes, 0);
   assert.equal(
     (await request("/api/admin/entitlements", null, alice.cookie)).status,
     403,
@@ -519,8 +521,9 @@ try {
   assert.equal((await request("/api/teams", { action: "remove", organization, user_id: invitedMember.user_id }, alice.cookie)).status, 200);
   const staffUsage = (await request("/api/usage", null, bob.cookie)).data;
   assert.equal(staffUsage.plan, "teams");
-  // Teams envelopes are a pooled allowance: per-seat allowance × paid seats.
-  assert.equal(staffUsage.limits.envelopes, 100 * staffUsage.shared[0].seats);
+  // Teams aliases the Business plan. The unified catalog uses its 50-envelope
+  // ceiling as the pooled team allowance (per-seat figures are display only).
+  assert.equal(staffUsage.limits.envelopes, 50);
   assert.equal(staffUsage.shared[0].seats, 3);
   assert.equal(
     (
@@ -807,6 +810,11 @@ try {
       )
     ).status,
     403,
+  );
+  // Checkout-disabled behaviour is only observable while the storefront is
+  // visible; migration 071 hides it by default, which returns 404 first.
+  await db.query(
+    "UPDATE private.platform_settings SET value=value||'{\"visible\":true}'::jsonb WHERE key='marketplace'",
   );
   const demo = (
     await db.query(

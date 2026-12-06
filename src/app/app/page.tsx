@@ -13,7 +13,7 @@ export const metadata = {
 export default async function Page() {
     if (!configured())
         redirect("/sign-in");
-    const current = await getAuth().api.getSession({ headers: await headers() });
+    const current = await (await getAuth()).api.getSession({ headers: await headers() });
     if (!current)
         redirect("/sign-in");
     return (

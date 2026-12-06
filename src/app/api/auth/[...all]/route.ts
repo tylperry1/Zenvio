@@ -9,7 +9,7 @@ export async function GET(request: NextRequest) {
         const name = request.nextUrl.pathname.split("/").pop();
         if (!["ok", "verify-email"].includes(name || "") && !request.nextUrl.pathname.includes("/reset-password/"))
             return new Response(null, { status: 404 });
-        return await getAuth().handler(request);
+        return await (await getAuth()).handler(request);
     }
     catch (error) {
         return failure(error);

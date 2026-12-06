@@ -1,7 +1,12 @@
 // Disposable local database only. No external recipients, email, or live documents.
 import assert from "node:assert/strict";
+import { Client } from "pg";
 import { PDFDocument } from "pdf-lib";
+import { grantFixturePlan } from "./support/fixtures.mjs";
 const origin = process.env.TEST_APP_URL || "http://localhost:3000";
+const connection = process.env.TEST_DATABASE_URL;
+if (!connection || !["localhost", "127.0.0.1"].includes(new URL(connection).hostname))
+  throw Error("Isolated TEST_DATABASE_URL required");
 if (!["localhost", "127.0.0.1"].includes(new URL(origin).hostname))
   throw Error("Local test server required");
 async function request(path, data, cookie) {
@@ -42,6 +47,14 @@ const b = await request("/api/auth", {
   password,
 });
 assert.equal(b.status, 200);
+// E-sign envelopes are paid-only in the unified catalog; run as an entitled account.
+const setup = new Client({ connectionString: connection });
+await setup.connect();
+try {
+  await grantFixturePlan(setup, "envelope-owner@example.com");
+} finally {
+  await setup.end();
+}
 assert.equal((await request("/api/envelopes")).status, 401);
 const pdf = await PDFDocument.create();
 pdf.addPage().drawText("Disposable local test agreement. No real obligations.");

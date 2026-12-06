@@ -24,12 +24,12 @@ export async function POST(request: NextRequest) {
             // Only possession of this private invitation authorizes initial provisioning.
             const exists = await db.query('select id from public."user" where email=$1', [address]);
             if (!exists.rowCount) {
-                const response = await getAuth().api.signUpEmail({ body: { name, email: address, password: secret }, headers: request.headers, asResponse: true });
+                const response = await (await getAuth()).api.signUpEmail({ body: { name, email: address, password: secret }, headers: request.headers, asResponse: true });
                 if (!response.ok)
                     throw new ApiError("Unable to create the owner account. Please try again.");
             }
             else {
-                const response = await getAuth().api.signInEmail({ body: { email: address, password: secret }, headers: request.headers, asResponse: true });
+                const response = await (await getAuth()).api.signInEmail({ body: { email: address, password: secret }, headers: request.headers, asResponse: true });
                 if (!response.ok)
                     throw new ApiError("Owner account exists. Use the password chosen on your first setup attempt.", 401);
             }

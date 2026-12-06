@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
-import { Badge, MeterBar, Panel } from "./ds";
+import { Badge, MeterBar, Notice, Panel } from "./ds";
 import { Icon } from "./icons";
 import { Modal } from "./modal";
 import { industries } from "@/lib/contractor";
@@ -171,16 +171,32 @@ export function SetupChecklist({
 }) {
   const [dismissed, setDismissed] = useState(true);
   const [calendar, setCalendar] = useState<{ configured: boolean; connected: boolean } | null>(null);
+  const [calendarError, setCalendarError] = useState("");
+  const [calendarRetry, setCalendarRetry] = useState(0);
   useEffect(() => setDismissed(stored(DISMISSED_KEY)), []);
   useEffect(() => {
     if (demo) return;
+    let cancelled = false;
+    setCalendarError("");
     fetch("/api/calendars/google", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) =>
-        d && setCalendar({ configured: !!d.configured, connected: (d.connections || []).length > 0 }),
-      )
-      .catch(() => {});
-  }, [demo]);
+      .then(async (r) => {
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || "Calendar connection status couldn’t be checked.");
+        return d;
+      })
+      .then((d) => {
+        if (!cancelled) setCalendar({ configured: !!d.configured, connected: (d.connections || []).length > 0 });
+      })
+      .catch((e) => {
+        if (!cancelled)
+          setCalendarError(
+            e instanceof Error ? e.message : "Calendar connection status couldn’t be checked.",
+          );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [demo, calendarRetry]);
   const steps: Step[] = [
     {
       id: "link",
@@ -243,6 +259,14 @@ export function SetupChecklist({
       }
     >
       <MeterBar label="Setup progress" value={complete} max={steps.length} detail={`${complete}/${steps.length}`} />
+      {calendarError && (
+        <Notice tone="warning">
+          {calendarError} Calendar setup status may be stale.{" "}
+          <button type="button" className="ds-btn ghost sm" onClick={() => setCalendarRetry((n) => n + 1)}>
+            Retry
+          </button>
+        </Notice>
+      )}
       <ol className="setup-checklist-list">
         {steps.map((step) => (
           <li key={step.id} className={step.done ? "done" : ""}>

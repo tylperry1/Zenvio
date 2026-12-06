@@ -1,5 +1,5 @@
 // Isolated database only. Never run against production.
-import assert from 'node:assert/strict';import{Pool}from'pg';import{createHash}from'node:crypto';
+import assert from 'node:assert/strict';import{Pool}from'pg';import{createHash}from'node:crypto';import{grantFixturePlan}from'./support/fixtures.mjs';
 const connection=process.env.TEST_DATABASE_URL;if(!connection||!['localhost','127.0.0.1'].includes(new URL(connection).hostname))throw Error('Isolated TEST_DATABASE_URL required');
 const db=new Pool({connectionString:connection}),origin=process.env.TEST_APP_URL||'http://localhost:3000';
 async function request(path,{data,cookie,originHeader=origin}={}){const r=await fetch(origin+path,{method:data?'POST':'GET',headers:{Origin:originHeader,'Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},...(data?{body:JSON.stringify(data)}:{})});return {status:r.status,data:await r.json().catch(()=>null),cookie:r.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ')};}
@@ -7,6 +7,8 @@ const auth=email=>request('/api/auth',{data:{action:'sign-in',email,password:'A-
 try{
  await db.query('UPDATE private.platform_roles SET enabled=true');
  const owner=await auth('owner@example.com'),member=await auth('member@example.com');assert.equal(owner.status,200);assert.equal(member.status,200);
+ // Creating a document sends an e-sign envelope, which is paid-only in the unified catalog.
+ await grantFixturePlan(db,'member@example.com');
  assert.equal((await request('/api/documents')).status,401);
  const temp=await request('/api/auth',{data:{action:'sign-up',name:'Temporary User',email:'temp-admin@example.com',password:'A-test-password-with-12-characters!'}});assert.equal(temp.status,200);
  const tempId=(await db.query('SELECT id FROM public."user" WHERE email=$1',['temp-admin@example.com'])).rows[0].id;

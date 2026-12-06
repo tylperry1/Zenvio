@@ -28,7 +28,7 @@ async function sendSetupEmail(address: string, origin: string) {
   // No request headers: this must never create or change the admin's own session.
   after(async () => {
     try {
-      await getAuth().api.requestPasswordReset({
+      await (await getAuth()).api.requestPasswordReset({
         body: { email: address, redirectTo: `${origin}/reset-password` },
       });
     } catch {

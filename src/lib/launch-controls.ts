@@ -13,3 +13,8 @@ export async function sandboxAccepted(){
  if(!databaseConfigured())return false;
  return Boolean((await getPool().query("SELECT 1 FROM private.operation_log WHERE action='stripe_sandbox_acceptance_passed' AND details->>'scope'='subscription_lifecycle' AND created_at>now()-interval '30 days' LIMIT 1")).rowCount);
 }
+/** Full application acceptance is distinct from the synthetic provider runner. */
+export async function billingLifecycleAccepted(){
+ if(!databaseConfigured())return false;
+ return Boolean((await getPool().query("SELECT 1 FROM private.operation_log WHERE action='billing_lifecycle_acceptance_passed' AND details->>'scope'='application_subscription_lifecycle' AND created_at>now()-interval '30 days' LIMIT 1")).rowCount);
+}

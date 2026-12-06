@@ -34,6 +34,8 @@ type Reviews = {
   requests: { sent: number; completed: number; open: number };
   mail: boolean;
   hiddenReasons: Record<string, string>;
+  /** Server-resolved plan access; absent on older responses. */
+  feature?: { reviews: boolean };
 };
 
 const presets = [
@@ -127,6 +129,7 @@ function Share({ workspace }: { workspace: Workspace }) {
   const [campaign, setCampaign] = useState("");
   const [qr, setQr] = useState("");
   const [copied, setCopied] = useState("");
+  const [copyError, setCopyError] = useState("");
   const base = `${origin}/book/${workspace.profile.slug}${event ? `/${event}` : ""}`;
   const src = source === "custom" ? custom.trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, "-").slice(0, 40) : source;
   const link = useMemo(() => {
@@ -151,9 +154,12 @@ function Share({ workspace }: { workspace: Workspace }) {
   }, [qrLink]);
 
   async function copy(id: string, text: string) {
+    setCopyError("");
     if (await copyText(text)) {
       setCopied(id);
       setTimeout(() => setCopied(""), 1600);
+    } else {
+      setCopyError("Couldn’t copy automatically. Select the code and copy it manually.");
     }
   }
   async function downloadPng() {
@@ -176,6 +182,11 @@ function Share({ workspace }: { workspace: Workspace }) {
 
   return (
     <div className="mkc-grid">
+      {copyError && (
+        <div style={{ gridColumn: "1 / -1" }}>
+          <Notice tone="danger">{copyError}</Notice>
+        </div>
+      )}
       <Panel title="Tracked booking link" description="Add a source so you can see which channels bring bookings. Visitors see your normal booking page.">
         <div className="mkc-form">
           <label className="ds-field">
@@ -223,10 +234,13 @@ function Share({ workspace }: { workspace: Workspace }) {
               title={workspace.profile.name}
               text={event ? `Book a time for ${events.find((e) => e.slug === event)?.title || "this appointment"} with ${workspace.profile.name}` : `Book a time with ${workspace.profile.name}`}
               copiedMessage="Tracked booking link copied."
-              onResult={(result) => {
+              onResult={(result, message) => {
+                setCopyError("");
                 if (result === "copied") {
                   setCopied("link");
                   setTimeout(() => setCopied(""), 1600);
+                } else if (result === "unavailable") {
+                  setCopyError(message || "Couldn’t copy automatically. Select the link and copy it.");
                 }
               }}
             />
@@ -386,10 +400,11 @@ function ReviewsTab() {
   const [replying, setReplying] = useState<string | null>(null);
   const [reply, setReply] = useState("");
   const [shareLink, setShareLink] = useState<{ name: string; link: string } | null>(null);
+  const [shareFeedback, setShareFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
 
   async function load() {
     const r = await fetch("/api/reviews", { cache: "no-store" });
-    const d = await r.json();
+    const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || "Unable to load reviews.");
     setData(d);
   }
@@ -403,7 +418,7 @@ function ReviewsTab() {
     setNotice("");
     try {
       const r = await fetch("/api/reviews", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-      const d = await r.json();
+      const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || "Unable to save.");
       done(d);
       await load();
@@ -436,6 +451,19 @@ function ReviewsTab() {
             <div className="mkc-pad">
               <Skeleton height={140} />
             </div>
+          ) : data.feature?.reviews === false ? (
+            <EmptyState
+              icon="spark"
+              title="Reviews are a Professional feature"
+              action={
+                <Link className="ds-btn primary sm" href="/app/billing">
+                  Compare plans
+                </Link>
+              }
+            >
+              Verified review requests, public replies and rating breakdowns are included with
+              Professional. Your existing reviews stay visible.
+            </EmptyState>
           ) : data.eligible.length ? (
             <ul className="mkc-ask">
               {data.eligible.map((b) => (
@@ -452,7 +480,10 @@ function ReviewsTab() {
                     onClick={() =>
                       void act(b.id, { action: "request", bookingId: b.id }, (d) => {
                         if (d.emailed) setNotice(`Review request emailed to ${b.guest_name}.`);
-                        else setShareLink({ name: b.guest_name, link: String(d.link) });
+                        else {
+                          setShareFeedback(null);
+                          setShareLink({ name: b.guest_name, link: String(d.link) });
+                        }
                       })
                     }
                   >
@@ -584,22 +615,34 @@ function ReviewsTab() {
       </Panel>
 
       {shareLink && (
-        <div className="ds-drawer-backdrop" onClick={(e) => e.target === e.currentTarget && setShareLink(null)}>
+        <div className="ds-drawer-backdrop" onClick={(e) => e.target === e.currentTarget && (setShareLink(null), setShareFeedback(null))}>
           <aside className="ds-drawer mkc-share" role="dialog" aria-modal="true" aria-labelledby="mkc-share-title">
             <header>
               <div>
                 <h2 id="mkc-share-title">Review link for {shareLink.name}</h2>
                 <p>Private and single-use. Send it by text or email; it expires in 30 days.</p>
               </div>
-              <button className="ds-btn sm ghost" onClick={() => setShareLink(null)} aria-label="Close" autoFocus>
+              <button className="ds-btn sm ghost" onClick={() => (setShareLink(null), setShareFeedback(null))} aria-label="Close" autoFocus>
                 <Icon name="close" size={16} />
               </button>
             </header>
             <div className="ds-drawer-body">
               <code className="mkc-share-link">{shareLink.link}</code>
-              <button className="ds-btn primary" onClick={() => void copyText(shareLink.link).then((ok) => ok && setNotice("Review link copied."))}>
+              <button
+                className="ds-btn primary"
+                onClick={() =>
+                  void copyText(shareLink.link).then((ok) => {
+                    setShareFeedback(
+                      ok
+                        ? { tone: "success", text: "Review link copied." }
+                        : { tone: "danger", text: "Couldn’t copy automatically. Select the link and copy it." },
+                    );
+                  })
+                }
+              >
                 Copy link
               </button>
+              {shareFeedback && <Notice tone={shareFeedback.tone}>{shareFeedback.text}</Notice>}
             </div>
           </aside>
         </div>

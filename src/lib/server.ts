@@ -41,7 +41,7 @@ export async function backend(path: string, options: RequestInit = {}, userId?: 
 }
 export async function session() {
     configuration();
-    const current = await getAuth().api.getSession({ headers: await headers() });
+    const current = await (await getAuth()).api.getSession({ headers: await headers() });
     if (!current)
         throw new ApiError("Please sign in to continue.", 401);
     const {getPool}=await import("./db");

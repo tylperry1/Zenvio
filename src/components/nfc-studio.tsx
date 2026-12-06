@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Badge, EmptyState, Kpi, Notice, PageHeader, Panel, Skeleton } from "./ds";
 import { Icon } from "./icons";
 import {
@@ -101,6 +101,7 @@ export function NfcStudio() {
   const [selectedCard, setSelectedCard] = useState("");
   const [batchName, setBatchName] = useState("");
   const [activeBatch, setActiveBatch] = useState<Batch | null>(null);
+  const pendingViewNotice = useRef("");
 
   const adapter = useMemo(() => getNfcAdapter(), []);
 
@@ -156,7 +157,9 @@ export function NfcStudio() {
 
   useEffect(() => {
     setError("");
-    setNotice("");
+    const pending = pendingViewNotice.current;
+    pendingViewNotice.current = "";
+    setNotice(pending);
     if (view === "tags") loadTags().catch((e) => setError(e.message));
     if (view === "history") loadHistory().catch((e) => setError(e.message));
     if (view === "program") {
@@ -633,7 +636,20 @@ export function NfcStudio() {
                     <p>{r.value || "—"}</p>
                     {r.type === "uri" && r.value && (
                       <div className="nfc-actions" style={{ marginTop: 8 }}>
-                        <button type="button" className="ds-btn ghost sm" onClick={() => navigator.clipboard.writeText(r.value)}>
+                        <button
+                          type="button"
+                          className="ds-btn ghost sm"
+                          onClick={async () => {
+                            setError("");
+                            setNotice("");
+                            try {
+                              await navigator.clipboard.writeText(r.value);
+                              setNotice("URL copied.");
+                            } catch {
+                              setError("Couldn’t copy the URL. Select it and copy it manually.");
+                            }
+                          }}
+                        >
                           Copy URL
                         </button>
                         <button
@@ -654,19 +670,30 @@ export function NfcStudio() {
                 <button
                   type="button"
                   className="ds-btn"
+                  disabled={busy}
                   onClick={async () => {
-                    await postJson("/api/nfc/tags", {
-                      action: "register",
-                      label: "Scanned tag",
-                      destinationUrl: lastTag.message?.records.find((r) => r.type === "uri")?.value || "",
-                      tagType: lastTag.technology || "",
-                      capacityBytes: lastTag.capacityBytes,
-                    });
-                    setNotice("Tag saved to Tag Manager.");
-                    setView("tags");
+                    if (busy) return;
+                    setBusy(true);
+                    setError("");
+                    setNotice("");
+                    try {
+                      await postJson("/api/nfc/tags", {
+                        action: "register",
+                        label: "Scanned tag",
+                        destinationUrl: lastTag.message?.records.find((r) => r.type === "uri")?.value || "",
+                        tagType: lastTag.technology || "",
+                        capacityBytes: lastTag.capacityBytes,
+                      });
+                      pendingViewNotice.current = "Tag saved to Tag Manager.";
+                      setView("tags");
+                    } catch (e) {
+                      setError(e instanceof Error ? e.message : "Couldn’t save the tag.");
+                    } finally {
+                      setBusy(false);
+                    }
                   }}
                 >
-                  Save to Tag Manager
+                  {busy ? "Saving…" : "Save to Tag Manager"}
                 </button>
               </div>
             </div>

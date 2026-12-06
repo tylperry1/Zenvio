@@ -1135,6 +1135,7 @@ function Composer({
     [menu, setMenu] = useState<"" | "templates" | "links">(""),
     [links, setLinks] = useState<{ profile: string | null; links: { title: string; url: string }[] } | null>(null),
     [saving, setSaving] = useState(false),
+    [deletingTemplate, setDeletingTemplate] = useState(""),
     [draftSaved, setDraftSaved] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const sending = useRef(false);
@@ -1335,10 +1336,20 @@ function Composer({
                     </button>
                     <button
                       type="button"
-                      aria-label={`Delete template ${t.name}`}
+                      aria-label={deletingTemplate === t.id ? `Deleting template ${t.name}` : `Delete template ${t.name}`}
+                      aria-busy={deletingTemplate === t.id}
+                      disabled={!!deletingTemplate}
                       onClick={async () => {
-                        await post({ action: "template-delete", id: t.id }).catch(() => {});
-                        await onSent();
+                        if (deletingTemplate) return;
+                        setDeletingTemplate(t.id);
+                        try {
+                          await post({ action: "template-delete", id: t.id });
+                          await onSent();
+                        } catch (err) {
+                          notify(err instanceof Error ? err.message : "Couldn’t delete template.", true);
+                        } finally {
+                          setDeletingTemplate("");
+                        }
                       }}
                     >
                       <Icon name="close" size={12} />

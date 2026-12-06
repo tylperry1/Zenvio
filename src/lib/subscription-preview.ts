@@ -2,13 +2,14 @@ import { createHash } from "node:crypto";
 import type Stripe from "stripe";
 import type { Pool } from "pg";
 import { ApiError } from "./server";
-import { catalogVersion as v3CatalogVersion, subscriptionLines } from "./subscription-offers.mjs";
 import {
-  pricingV4ExtraSeat,
-  pricingV4Offer,
-  pricingV4SubscriptionTotal,
-  pricingV4Version,
-} from "./pricing-v4-catalog.mjs";
+  planFor,
+  planById,
+  subscriptionLines,
+  CATALOG_ID,
+  EXTRA_SEAT,
+  stripeProductFor,
+} from "./pricing-catalog.mjs";
 
 /**
  * Customer-facing subscription change previews.
@@ -23,21 +24,14 @@ import {
 export const PREVIEW_TTL_MS = 10 * 60 * 1000;
 const CLOCK_SKEW_MS = 60 * 1000;
 
-const V3_PLANS = ["individual", "team"] as const;
-const V4_PAID_PLANS = ["starter", "professional", "business"] as const;
-
 export type ChangePeriod = "monthly" | "annual";
-export type ChangeFamily = "v3" | "v4";
 export type RequestedLine = { plan: string; quantity: number };
 
 export type ResolvedChange = {
-  family: ChangeFamily;
   plan: string;
   period: ChangePeriod;
   seats: number;
   requested: RequestedLine[];
-  productSuffix: "_v3" | "_v4";
-  catalogVersion: string;
 };
 
 function seatValue(value: unknown) {
@@ -56,52 +50,19 @@ export function resolveChangeRequest(input: {
   plan: unknown;
   period: unknown;
   seats: unknown;
-  v4Enrollment: boolean;
 }): ResolvedChange {
-  const plan = String(input.plan || "");
+  const requested = String(input.plan || "").toLowerCase();
+  // Retired ids (individual, team, teams, pro) map to their current plan.
+  const plan = planFor(requested).id;
   const period: ChangePeriod = input.period === "annual" ? "annual" : "monthly";
 
-  if (input.v4Enrollment && (V4_PAID_PLANS as readonly string[]).includes(plan)) {
-    const seats = plan === "business" ? seatValue(input.seats) : 1;
-    const offer = pricingV4Offer(plan);
-    if (!offer || ("custom" in offer && offer.custom) || offer.monthly == null)
-      throw new ApiError("Choose a published subscription plan.");
-    if (period === "annual" && !((offer.annual ?? 0) > 0))
-      throw new ApiError("Annual billing is unavailable for this plan.");
-    pricingV4SubscriptionTotal(plan, seats);
-    const requested: RequestedLine[] = [{ plan, quantity: 1 }];
-    if (plan === "business" && seats > 3)
-      requested.push({ plan: pricingV4ExtraSeat.id, quantity: seats - 3 });
-    return {
-      family: "v4",
-      plan,
-      period,
-      seats,
-      requested,
-      productSuffix: "_v4",
-      catalogVersion: pricingV4Version,
-    };
-  }
-
-  if ((V3_PLANS as readonly string[]).includes(plan)) {
-    if (period !== "monthly") throw new ApiError("These packages use monthly billing.");
-    const seats = plan === "team" ? seatValue(input.seats) : 1;
-    return {
-      family: "v3",
-      plan,
-      period,
-      seats,
-      requested: subscriptionLines(plan, seats) as RequestedLine[],
-      productSuffix: "_v3",
-      catalogVersion: v3CatalogVersion,
-    };
-  }
-
-  throw new ApiError(
-    input.v4Enrollment
-      ? "Choose and confirm a Starter, Professional, or Team subscription."
-      : "Choose and confirm an Individual or Teams subscription.",
-  );
+  const offer = planById(plan);
+  if (!offer?.paid || offer.custom || offer.monthly == null)
+    throw new ApiError("Choose and confirm a Starter, Professional, or Team subscription.");
+  if (period === "annual" && !((offer.annual ?? 0) > 0))
+    throw new ApiError("Annual billing is unavailable for this plan.");
+  const seats = plan === "business" ? seatValue(input.seats) : 1;
+  return { plan, period, seats, requested: subscriptionLines(plan, seats) };
 }
 
 /**
@@ -114,9 +75,6 @@ export async function verifyChangePrices(input: {
   stripe: Pick<Stripe, "prices">;
   requested: RequestedLine[];
   period: ChangePeriod;
-  catalogVersion: string;
-  productSuffix: "_v3" | "_v4";
-  offers: { id: string; monthly?: number | null; annual?: number | null }[];
 }) {
   const interval = input.period === "annual" ? "year" : "month";
   const lines: { price: string; quantity: number }[] = [];
@@ -130,22 +88,21 @@ export async function verifyChangePrices(input: {
         [line.plan, input.period],
       )
     ).rows[0] as { stripe_price_id?: string; catalog_version?: string } | undefined;
-    if (!mapping?.stripe_price_id || mapping.catalog_version !== input.catalogVersion)
+    if (!mapping?.stripe_price_id || mapping.catalog_version !== CATALOG_ID)
       throw new ApiError("This package is temporarily unavailable.", 503);
 
     const price = await input.stripe.prices.retrieve(mapping.stripe_price_id);
-    const offer = input.offers.find((item) => item.id === line.plan);
+    const offer = line.plan === EXTRA_SEAT.id ? EXTRA_SEAT : planById(line.plan);
     if (!offer) throw new ApiError("This package is temporarily unavailable.", 503);
     const expectedAmount =
       input.period === "annual" ? Number(offer.annual || 0) : Number(offer.monthly || 0);
     if (
-      price.product !== `zenvio_${offer.id}${input.productSuffix}` ||
+      price.product !== stripeProductFor(offer.id) ||
       !price.active ||
       price.currency !== "usd" ||
       price.unit_amount !== expectedAmount ||
       price.recurring?.interval !== interval ||
-      price.recurring?.interval_count !== 1 ||
-      !Number.isInteger(price.unit_amount)
+      price.recurring?.interval_count !== 1
     )
       throw new ApiError(
         "The recurring price could not be verified. No payment has been taken.",

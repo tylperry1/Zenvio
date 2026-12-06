@@ -20,7 +20,9 @@ try{
  assert.equal((await request("/api/admin/launch/controls",null,owner.cookie)).status,200);
  await controls(initial);
  const fresh=await request("/api/auth",{action:"sign-up",email:"disposable-release@example.com",name:"Disposable Release",password});assert.equal(fresh.status,200,JSON.stringify(fresh.data));
- const catalogSnapshot=JSON.parse(JSON.stringify((await request("/api/admin/billing",null,owner.cookie)).data.catalog));catalogSnapshot.allowances.individual.storageBytes=4;
+ // Admin billing no longer exposes the raw catalog; build the superseded
+ // snapshot with the one allowance this fixture exercises.
+ const catalogSnapshot={allowances:{individual:{storageBytes:4}}};
  const actor=(await db.query('SELECT id FROM public."user" WHERE email=$1',["owner@example.com"])).rows[0].id;
  const snapshot=(await db.query("INSERT INTO private.billing_catalog_versions(state,catalog,created_by) VALUES('superseded',$1,$2) RETURNING id",[JSON.stringify(catalogSnapshot),actor])).rows[0].id;
  const storageUser=(await db.query('SELECT id FROM public."user" WHERE email=$1',["disposable-release@example.com"])).rows[0].id;
@@ -38,8 +40,9 @@ try{
  assert.equal((await action("delete",{confirmation:"incorrect"})).status,400);
  assert.equal((await action("delete",{confirmation:"disposable-release@example.com"})).status,200);
  assert.equal((await db.query('SELECT 1 FROM public."user" WHERE id=$1',[id])).rowCount,0);
- const draft=await request("/api/admin/billing",{action:"draft",operationId:crypto.randomUUID(),reason:"Disposable draft acceptance",catalog:(await request("/api/admin/billing",null,owner.cookie)).data.catalog},owner.cookie);
- assert.equal(draft.status,200,JSON.stringify(draft.data));
- assert.equal((await request("/api/admin/billing",{action:"publish",operationId:crypto.randomUUID(),draftId:draft.data.id,reason:"Must fail before sandbox acceptance"},owner.cookie)).status,409);
- console.log("PASS release authorization, signup and maintenance gates, deactivation/session revocation, safe deletion and billing draft protections");
+ // Prices are code-owned by the unified catalog, so legacy billing mutations
+ // stay refused until a Stripe sandbox lifecycle acceptance exists.
+ assert.equal((await request("/api/admin/billing",{action:"draft",operationId:crypto.randomUUID(),reason:"Disposable draft acceptance"},owner.cookie)).status,409);
+ assert.equal((await request("/api/admin/billing",{action:"publish",operationId:crypto.randomUUID(),draftId:crypto.randomUUID(),reason:"Must fail before sandbox acceptance"},owner.cookie)).status,409);
+ console.log("PASS release authorization, signup and maintenance gates, deactivation/session revocation, safe deletion and billing mutation protections");
 }finally{await controls(initial);await db.end();}

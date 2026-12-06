@@ -8,6 +8,7 @@ import {
   publishedFromVisibility,
   upgradeMessageFor,
 } from "@/lib/digital-identity";
+import { featureAllowed } from "@/lib/feature-matrix.mjs";
 import { ApiError, body, email, failure, sameOrigin, session, string, uuid } from "@/lib/server";
 import { cardKinds, cleanCardDestination, cleanLinks, cleanSlug, cleanWebsite, newCardToken } from "@/lib/smart-cards";
 
@@ -39,6 +40,13 @@ export async function GET(request: NextRequest) {
     const db = getPool();
     const days = Number(request.nextUrl.searchParams.get("days") ?? 30);
     if (![7, 30, 90].includes(days)) throw new ApiError("Choose a 7, 30 or 90 day period.");
+    // Profile management stays available on every plan. Advanced analytics are
+    // omitted server-side unless the resolved plan includes the Professional
+    // analytics surface, so a direct API call cannot bypass the plan gate.
+    const resolvedPlan = (
+      await db.query("SELECT private.effective_plan($1) plan", [owner])
+    ).rows[0]?.plan;
+    const analytics = featureAllowed(resolvedPlan, "analytics");
     const [profiles, cards, views, booking, engagement, wallet, attribution, nfcTags, bookingConversions] =
       await Promise.all([
         db.query("SELECT * FROM private.smart_profiles WHERE user_id=$1 ORDER BY created_at", [owner]),
@@ -105,11 +113,11 @@ export async function GET(request: NextRequest) {
         wallet,
         profiles: profiles.rows,
         cards: cards.rows,
-        views: views.rows,
-        engagement: engagement.rows,
-        attribution: attribution.rows,
+        views: analytics ? views.rows : [],
+        engagement: analytics ? engagement.rows : [],
+        attribution: analytics ? attribution.rows : [],
         nfcTags: nfcTags.rows,
-        bookingConversions: bookingConversions.rows,
+        bookingConversions: analytics ? bookingConversions.rows : [],
         connected,
         bookingSlug: booking.rows[0]?.slug || null,
         limits: { profiles: MAX_PROFILES, cards: MAX_CARDS, nfcTags: DIGITAL_IDENTITY_LIMITS.nfcTags },

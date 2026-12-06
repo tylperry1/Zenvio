@@ -666,6 +666,9 @@
     left: 16px;
     bottom: 16px;
   }
+  .shell .ui-toast {
+    bottom: var(--shell-stacked-bottom, calc(var(--shell-bottom-nav, 0px) + 72px));
+  }
 }
 
 /* Reminders & workflows */

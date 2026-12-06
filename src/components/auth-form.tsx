@@ -108,7 +108,9 @@ export function AuthForm({
     [referralCode, setReferralCode] = useState(initialReferral.trim()),
     [referralLocked, setReferralLocked] = useState(Boolean(initialReferral.trim())),
     [accounts, setAccounts] = useState<boolean | null>(null),
-    [signupOpen, setSignupOpen] = useState(false);
+    [signupOpen, setSignupOpen] = useState(false),
+    [emailValue, setEmailValue] = useState(""),
+    [needsVerification, setNeedsVerification] = useState(false);
   const registerLayout = mode === "sign-up";
   useEffect(() => {
     if (mode === "reset") {
@@ -165,7 +167,11 @@ export function AuthForm({
         }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error);
+      if (!response.ok) {
+        setNeedsVerification(data.needsVerification === true);
+        throw new Error(data.error);
+      }
+      setNeedsVerification(false);
       if (mode === "sign-up") {
         try {
           sessionStorage.removeItem(REFERRAL_STORAGE_KEY);
@@ -188,6 +194,25 @@ export function AuthForm({
           ? err.message
           : "Unable to connect. Please try again.",
       );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function resendVerification() {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch("/api/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "verify-resend", email: emailValue }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      setMessage(data.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to send the link. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -345,6 +370,8 @@ export function AuthForm({
                   placeholder="you@yourbusiness.com"
                   required
                   maxLength={254}
+                  value={emailValue}
+                  onChange={(e) => setEmailValue(e.target.value)}
                 />
               </label>
             )}
@@ -405,6 +432,16 @@ export function AuthForm({
               <p className="notice success" role="status">
                 {message}
               </p>
+            )}
+            {needsVerification && (
+              <button
+                type="button"
+                className="inline-link"
+                disabled={busy || !emailValue.trim()}
+                onClick={resendVerification}
+              >
+                Resend verification email
+              </button>
             )}
             <button
               className="button primary full"

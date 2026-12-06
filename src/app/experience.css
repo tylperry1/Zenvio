@@ -551,13 +551,17 @@
 }
 @media (max-width: 640px) {
   .as-panel {
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: var(--shell-bottom-nav, 0px);
+    left: 0;
     width: 100%;
     border-radius: 0;
   }
   .as-launcher.as-launcher {
-    right: 16px;
-    bottom: 16px;
+    /* Clear the shared bottom bar and the iPhone home-indicator inset. */
+    right: max(14px, env(safe-area-inset-right));
+    bottom: var(--shell-floating-bottom, calc(var(--shell-bottom-nav, 0px) + 14px));
     padding: 0 14px;
   }
   .as-launcher span {
@@ -1562,7 +1566,7 @@
     position: fixed;
     top: var(--shell-topbar, 60px);
     right: 0;
-    bottom: 0;
+    bottom: var(--shell-bottom-nav, 0px);
     z-index: 40;
     width: min(300px, 92vw);
     border-left: 1px solid var(--border);

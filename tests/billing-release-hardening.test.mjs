@@ -34,10 +34,9 @@ class ApiError extends Error {
   }
 }
 
-const v4 = load("src/lib/pricing-v4-catalog.mjs");
+const v4 = load("src/lib/pricing-catalog.mjs");
 const policy = load("src/lib/entitlement-policy.ts", {
-  "./subscription-offers.mjs": load("src/lib/subscription-offers.mjs"),
-  "./pricing-v4-catalog.mjs": v4,
+  "./pricing-catalog.mjs": v4,
 });
 const entitlements = load("src/lib/entitlements.ts", {
   "./db": { getPool: () => ({}) },
@@ -289,17 +288,42 @@ function entitlementDb(row) {
   };
 }
 
-test("an active grant owns its catalog version", () => {
-  assert.equal(entitlements.effectiveCatalogVersion("business", null, "2026-11-v4"), null);
-  assert.equal(
-    entitlements.effectiveCatalogVersion("business", "2026-11-v4", "2026-11-v3"),
-    "2026-11-v4",
+test("a past-due paid plan keeps its limits inside grace and drops them after expiry", async () => {
+  const inGrace = await entitlements.entitlementUsage(
+    "u-grace",
+    entitlementDb({
+      plan: "professional",
+      status: "past_due",
+      seats: 1,
+      catalog_version: "2026-11-v4",
+      override_plan: null,
+      override_catalog_version: null,
+      effective_plan: null,
+      grace_period_ends_at: new Date(Date.now() + 86_400_000),
+    }),
   );
-  assert.equal(entitlements.effectiveCatalogVersion(null, null, "2026-11-v4"), "2026-11-v4");
-  assert.equal(entitlements.effectiveCatalogVersion(undefined, "2026-11-v4", null), null);
+  assert.equal(inGrace.plan, "professional");
+  assert.equal(inGrace.limits.contacts, 10000);
+  assert.equal(inGrace.features.aiAssistant, true);
+
+  const expired = await entitlements.entitlementUsage(
+    "u-expired",
+    entitlementDb({
+      plan: "professional",
+      status: "past_due",
+      seats: 1,
+      catalog_version: "2026-11-v4",
+      override_plan: null,
+      override_catalog_version: null,
+      effective_plan: null,
+      grace_period_ends_at: new Date(Date.now() - 1000),
+    }),
+  );
+  assert.equal(expired.plan, "free");
+  assert.equal(expired.features.aiAssistant, false);
 });
 
-test("a legacy Business grant keeps solo-Business limits beside a v4 subscription", async () => {
+test("a Business grant keeps Team limits and seats", async () => {
   const state = await entitlements.entitlementUsage(
     "u1",
     entitlementDb({
@@ -314,12 +338,12 @@ test("a legacy Business grant keeps solo-Business limits beside a v4 subscriptio
   );
   assert.equal(state.catalogVersion, "legacy");
   assert.equal(state.plan, "business");
-  assert.equal(state.seats, 1);
-  assert.equal(state.limits.types, 50);
-  assert.equal(state.limits.contacts, null);
+  assert.equal(state.seats, 3);
+  assert.equal(state.limits.types, 100000);
+  assert.equal(state.limits.contacts, 30000);
 });
 
-test("a v4 Team grant keeps v4 Team seats and limits", async () => {
+test("a Team grant preserves its catalog label without changing limits", async () => {
   const state = await entitlements.entitlementUsage(
     "u2",
     entitlementDb({
@@ -357,7 +381,7 @@ test("migration 106 identifies only the canonical state constraint", () => {
   assert.match(rollback, /Cannot roll back 106/);
 });
 
-test("a legacy Pro grant does not inherit the subscription's v4 catalog", async () => {
+test("a legacy Pro grant resolves to Professional limits without borrowing metadata", async () => {
   const state = await entitlements.entitlementUsage(
     "u3",
     entitlementDb({
@@ -373,5 +397,5 @@ test("a legacy Pro grant does not inherit the subscription's v4 catalog", async 
   assert.equal(state.catalogVersion, "legacy");
   assert.equal(state.plan, "pro");
   assert.equal(state.seats, 1);
-  assert.equal(state.limits.types, 10);
+  assert.equal(state.limits.types, 100000);
 });

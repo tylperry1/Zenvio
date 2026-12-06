@@ -10,7 +10,7 @@ Production baseline observed for this execution is main 6881844228eb8b9e12a3d98f
 |---|---|---|
 | Public production health/pricing | Verified working in production at prior release | Prior release smoke and current Vercel SHA. Repeat after this release. |
 | Core booking, document signing, CRM, Teams, tenant isolation | Implemented, requires final verification | Run final-revision isolated API and browser suites. Real Google/Microsoft authorization and external delivery require provider acceptance. |
-| Monthly subscription catalog | Implemented, requires final verification | subscription-offers.mjs fixes 2999/4999/999 cents, no annual public offers. Existing provider prices preserved. |
+| Monthly subscription catalog | Implemented, requires final verification | `src/lib/pricing-catalog.mjs` defines the approved four items and annual prices. Existing provider prices are preserved. |
 | Stripe billing and Connect | Blocked by credentials or approval | Confirm vault signing secret, sandbox account, catalog, complete acceptance and actual Connect charge fee liability. Validation flags must remain off. |
 | Native support | Implemented, requires final verification | Migration 066, owner-scoped /api/support and delegated support permission for /api/admin/support. Durable replies and internal notes. Authorized image attachments are re-encoded, capped at 2 MB each, 10 per ticket and 20 MB per account. Advanced assignment and PDF attachment scanning remain incomplete. |
 | Support email notifications | Implemented, requires final verification | Existing encrypted delivery queue and protected operational reserve. Real Resend acceptance remains open. |
@@ -68,6 +68,13 @@ Each route requires its own workflow evidence. Source presence is recorded separ
 - `/app/documents` — `src/app/app/documents/page.tsx`
 - `/app/feedback` — `src/app/app/feedback/page.tsx`
 - `/app/growth` — `src/app/app/growth/page.tsx`
+- `/app/identity` — `src/app/app/identity/page.tsx`
+- `/app/identity/analytics` — `src/app/app/identity/analytics/page.tsx`
+- `/app/identity/cards` — `src/app/app/identity/cards/page.tsx`
+- `/app/identity/contacts` — `src/app/app/identity/contacts/page.tsx`
+- `/app/identity/design` — `src/app/app/identity/design/page.tsx`
+- `/app/identity/nfc` — `src/app/app/identity/nfc/page.tsx`
+- `/app/identity/qr` — `src/app/app/identity/qr/page.tsx`
 - `/app/inbox` — `src/app/app/inbox/page.tsx`
 - `/app/jobs` — `src/app/app/jobs/page.tsx`
 - `/app/marketing` — `src/app/app/marketing/page.tsx`
@@ -245,6 +252,7 @@ Each route requires its own workflow evidence. Source presence is recorded separ
 - `/api/workspace` — GET, POST — `src/app/api/workspace/route.ts`
 - `/c/[token]` — GET — `src/app/c/[token]/route.ts`
 - `/p/[slug]/booking` — GET — `src/app/p/[slug]/booking/route.ts`
+- `/p/[slug]/click` — POST — `src/app/p/[slug]/click/route.ts`
 - `/p/[slug]/lead` — POST — `src/app/p/[slug]/lead/route.ts`
 - `/p/[slug]/qr` — GET — `src/app/p/[slug]/qr/route.ts`
 - `/p/[slug]/vcard` — GET — `src/app/p/[slug]/vcard/route.ts`

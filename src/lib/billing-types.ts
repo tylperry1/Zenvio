@@ -12,6 +12,8 @@ export type Subscription = {
   plan: string;
   status: string;
   current_period_end?: string | null;
+  past_due_since?: string | null;
+  grace_period_ends_at?: string | null;
   cancel_at_period_end?: boolean;
   has_customer?: boolean;
   has_subscription?: boolean;
