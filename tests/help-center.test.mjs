@@ -241,6 +241,19 @@ test("public APIs only read published articles and are rate limited", () => {
   assert.doesNotMatch(requests, /input\.email|input\.name/);
 });
 
+test("a shelf with published customer articles stays public despite a legacy audience", () => {
+  // Production categories predate the editorial workflow and can still carry the
+  // internal audience while their articles are published to customers. Filtering
+  // on the category audience alone hid all twelve shelves and 404'd every
+  // category page, so the catalog must also keep shelves with public articles.
+  const service = read("src/lib/help/service.ts");
+  assert.match(service, /OR EXISTS \(/);
+  assert.match(service, /SELECT 1 FROM private\.support_kb_articles pub/);
+  assert.match(service, /pub\.audience IN \('customer','both'\)/);
+  const sql = read("postgres/migrations/112_help_center.sql");
+  assert.match(sql, /on conflict \(slug\) do update set[\s\S]*?audience=excluded\.audience/);
+});
+
 test("customer-facing support data excludes internal notes and other customers", () => {
   const support = read("src/lib/support.ts");
   assert.match(support, /AND \(\$2::boolean OR NOT internal\)/);
