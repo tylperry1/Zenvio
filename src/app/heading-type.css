@@ -18,11 +18,13 @@ html :is(.marketing-v3, .zv-site-page, .hc-page) {
   font-family: var(--font-body-marketing);
 }
 
-/* Display headings: one weight, tight tracking, editorial feel. */
+/* Display headings: one weight, tight tracking, editorial feel.
+   `!important` keeps page-level heading styles from re-weighting a
+   single hero heavier than the rest of the site. */
 html :is(.marketing-v3, .zv-site-page, .hc-page) :is(h1, h2, h3) {
-  font-family: var(--font-display);
-  font-weight: 400;
-  font-synthesis: none;
+  font-family: var(--font-display) !important;
+  font-weight: 400 !important;
+  font-synthesis: none !important;
   letter-spacing: -0.012em;
 }
 
