@@ -1219,7 +1219,9 @@
 }
 
 /* Business workspace: Clients (.cc) */
-.cc { display: grid; gap: var(--ds-4); }
+/* One shrinkable column: an auto track sized the page to the directory table's
+   max-content and pushed the document wider than the viewport on tablets. */
+.cc { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ds-4); }
 .cc-kpis { margin: 0 0 var(--ds-4); }
 .ds-root.ds-root.cc .client-table { width: 100%; }
 .ds-root.ds-root.cc .client-table th { background: var(--ds-surface-muted); }
