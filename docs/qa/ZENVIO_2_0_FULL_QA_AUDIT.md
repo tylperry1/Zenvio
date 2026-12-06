@@ -2,6 +2,8 @@
 
 Audit date: October 31, 2026 (America/New_York). Baseline: `864dcb6fb18af0da866adee0966fd83d9a2b9113`. Remediation: [PR #13](https://github.com/tylperry1/Zenvio/pull/13).
 
+> **Historical pricing snapshot.** The v3 prices and per-seat envelope figures below reflect the October policy. Current canonical terms are in [PRICING_AND_BILLING.md](../PRICING_AND_BILLING.md): Starter $9.99/$95.88, Professional $19.99/$191.88, Team $34.99/$335.88 with 3 included seats, extra seat $5.00/$48.00; envelope pools Free 0, Starter 5, Professional 20, Team 50 pooled per workspace, and extra seats never multiply allowances.
+
 ## Executive summary
 
 The platform has substantial implemented scheduling, signing, CRM, team, administration, messaging and contractor workflows. It is not certified ready for unrestricted paid launch: actual Stripe test-mode transactions, real email delivery, real calendar OAuth, supplier fulfillment, production database recovery and field accessibility/performance remain unverified. Source presence and passing mocked tests are not provider acceptance evidence.

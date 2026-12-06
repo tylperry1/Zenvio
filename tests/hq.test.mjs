@@ -384,6 +384,29 @@ test("the gateway cannot fall back to a paid provider", () => {
   assert.doesNotMatch(hqFiles, /from "stripe"/);
 });
 
+test("the provider probe is CEO-gated, free-only and reports real telemetry", () => {
+  const api = read("src/app/api/hq/route.ts");
+  assert.match(api, /requireHqCeo\(\)/);
+  assert.match(api, /case "provider-test"/);
+  assert.match(api, /testProviderConnection\(provider, actor\)/);
+
+  const gateway = read("src/lib/hq/gateway.ts");
+  const probe = gateway.slice(gateway.indexOf("export async function testProviderConnection"));
+  assert.match(probe, /assertFreeProvider\(provider\)/);
+  assert.match(probe, /assertFreeModel\(provider, requested\)/);
+  assert.match(probe, /AbortSignal\.timeout\(\d+\)/);
+  assert.match(probe, /modelVersion/);
+  assert.match(probe, /latencyMs/);
+  assert.match(gateway, /hq\.provider\.test/);
+  assert.doesNotMatch(probe, /api\.openai\.com/);
+  assert.doesNotMatch(probe, /anthropic/);
+
+  const view = read("src/components/hq/providers-view.tsx");
+  assert.match(view, /Test connection/);
+  assert.match(view, /action: "provider-test"/);
+  assert.match(view, /latencyMs/);
+});
+
 test("every HQ navigation destination exists and is reachable", () => {
   const routes = [
     "src/app/hq/page.tsx",

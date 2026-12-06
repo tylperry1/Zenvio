@@ -43,7 +43,7 @@ import {
   performanceSnapshot,
   taskDetail,
 } from "@/lib/hq/store";
-import { gatewayStatus } from "@/lib/hq/gateway";
+import { gatewayStatus, testProviderConnection } from "@/lib/hq/gateway";
 import { generateReport, type ReportKind } from "@/lib/hq/reports";
 import {
   addDecision,
@@ -850,6 +850,13 @@ export async function POST(request: NextRequest) {
           actor,
         });
         return json({ ok: true });
+      }
+      case "provider-test": {
+        const provider =
+          input.provider === "groq" ? "groq" : input.provider === "gemini" ? "gemini" : null;
+        if (!provider) throw new ApiError("Choose Gemini or Groq.");
+        const result = await testProviderConnection(provider, actor);
+        return json({ ok: true, result });
       }
       case "worker": {
         const result = await runWorker({ limit: 3, trigger: "ceo" });

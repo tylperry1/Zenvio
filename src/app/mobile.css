@@ -7,7 +7,10 @@
  *    the fix is to hold a 16px floor on touch-sized screens — never to disable
  *    zoom (no `maximum-scale`, no `user-scalable=no` anywhere in the app).
  *    Feature sheets set 11–15px controls in dozens of places, so the floor has
- *    to win the cascade here instead of drifting per screen.
+ *    to win the cascade here instead of drifting per screen. It matches on
+ *    `any-pointer: coarse` as well, because an iPad with a keyboard case — or a
+ *    Stage Manager window wider than 900px — reports `pointer: fine` while
+ *    still zooming on focus.
  * 2. `-webkit-text-size-adjust` stops iOS inflating text when a phone is turned
  *    to landscape, which otherwise breaks measured layouts.
  * 3. Nothing in this file hides overflow; genuine overflow is fixed at source.
@@ -18,10 +21,13 @@ html {
   text-size-adjust: 100%;
 }
 
-@media (max-width: 900px), (pointer: coarse) {
+@media (max-width: 900px), (pointer: coarse), (any-pointer: coarse) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="image"]):not([type="submit"]):not([type="button"]):not([type="reset"]),
   select,
-  textarea {
+  textarea,
+  [contenteditable="true"],
+  [contenteditable=""],
+  [contenteditable="plaintext-only"] {
     font-size: 16px !important;
     line-height: 1.4;
   }
@@ -36,6 +42,39 @@ html {
   small,
   strong {
     overflow-wrap: anywhere;
+  }
+}
+
+/* The second way iOS magnifies a page is a quick double tap, which fires on any
+   twice-tapped surface — calendar cells, list rows and cards that are not
+   buttons included. Removing it at the root covers the whole app on every touch
+   screen. Only that gesture is affected: pinch-zoom, scrolling and browser
+   zoom keep working (nothing here sets maximum-scale or user-scalable). */
+@media (pointer: coarse), (any-pointer: coarse) {
+  html {
+    touch-action: manipulation;
+  }
+}
+
+/* A zoomed page is wider than it is visible, and a fixed sheet sized to the
+   layout viewport then runs off the right edge with its text clipped. The
+   assistant and support sheets follow the *visible* viewport here, so they stay
+   inside the screen at any zoom level. At 1x these variables equal the layout
+   viewport, so nothing moves. */
+@media (max-width: 640px) {
+  .as-panel {
+    left: var(--app-vv-left, 0px);
+    right: auto;
+    width: var(--app-vvw, 100%);
+    max-width: var(--app-vvw, 100%);
+  }
+
+  .sp-panel {
+    --sp-sheet-inset: max(12px, env(safe-area-inset-left));
+    left: calc(var(--app-vv-left, 0px) + var(--sp-sheet-inset));
+    right: auto;
+    width: calc(var(--app-vvw, 100vw) - var(--sp-sheet-inset) * 2);
+    max-width: calc(var(--app-vvw, 100vw) - var(--sp-sheet-inset) * 2);
   }
 }
 

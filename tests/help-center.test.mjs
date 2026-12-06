@@ -247,6 +247,9 @@ test("a shelf with published customer articles stays public despite a legacy aud
   // on the category audience alone hid all twelve shelves and 404'd every
   // category page, so the catalog must also keep shelves with public articles.
   const service = read("src/lib/help/service.ts");
+  // The catalog destructured the count row into `categories` and the category
+  // rows into `existing`, which left every shelf with no slug and a zero count.
+  assert.match(service, /const \[articles, existing, categories\] = await Promise\.all\(\[/);
   assert.match(service, /OR EXISTS \(/);
   assert.match(service, /SELECT 1 FROM private\.support_kb_articles pub/);
   assert.match(service, /pub\.audience IN \('customer','both'\)/);
@@ -255,6 +258,56 @@ test("a shelf with published customer articles stays public despite a legacy aud
   assert.match(repair, /update private\.support_kb_categories/);
   assert.match(repair, /set audience = 'customer'/);
   assert.match(repair, /and audience <> 'customer'/);
+});
+
+test("shelves and their counts come from published articles, not category rows", async () => {
+  const { mergeCategories } = await import("../src/lib/help/catalog.mjs");
+  const article = (slug, categorySlug, categoryName) => ({
+    id: `id-${slug}`,
+    slug,
+    title: slug,
+    description: "",
+    keywords: [],
+    body: "",
+    categorySlug,
+    categoryName,
+    categoryIcon: "spark",
+    kind: "article",
+    featured: false,
+    updatedAt: "2026-12-01T00:00:00.000Z",
+    videoUrl: "",
+    helpfulCount: 0,
+    unhelpfulCount: 0,
+  });
+
+  // Production case: the category query returned nothing for a shelf whose
+  // articles are published, so the shelf has to be rebuilt from the articles.
+  const orphaned = mergeCategories(
+    [],
+    [article("a", "getting-started", "Getting Started"), article("b", "getting-started", "Getting Started")],
+  );
+  assert.equal(orphaned.length, 1);
+  assert.equal(orphaned[0].slug, "getting-started");
+  assert.equal(orphaned[0].name, "Getting Started");
+  assert.equal(orphaned[0].articleCount, 2);
+  assert.ok(orphaned[0].description.length > 0, "bundled copy fills the shelf description");
+
+  // A returned row keeps its own copy, and the count still follows the articles.
+  const listed = mergeCategories(
+    [{ id: "c1", slug: "getting-started", name: "Getting Started", description: "d", icon: "spark", sort_order: 10 }],
+    [article("a", "getting-started", "Getting Started")],
+  );
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0].articleCount, 1);
+
+  // A shelf with no published article carries a zero count, which is what the
+  // pages use to leave internal-only categories off the site.
+  assert.equal(mergeCategories([], []).length, 0);
+  const empty = mergeCategories(
+    [{ id: "c2", slug: "privacy-security", name: "Privacy & Security", description: "", icon: "shield", sort_order: 110 }],
+    [],
+  );
+  assert.equal(empty[0].articleCount, 0);
 });
 
 test("customer-facing support data excludes internal notes and other customers", () => {

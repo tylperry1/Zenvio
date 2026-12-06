@@ -1091,7 +1091,7 @@ export function HelpKbAdmin({ apiBase = "/api/admin/support-ops/kb" }: { apiBase
               <select
                 value={analyticsDays}
                 onChange={(event) => setAnalyticsDays(Number(event.target.value))}
-                style={{ padding: "8px 10px", border: "1px solid var(--border)", borderRadius: 8, background: "var(--surface-card)", color: "var(--text-primary)", font: "inherit", fontSize: 13 }}
+                style={{ padding: "8px 10px", border: "1px solid var(--border)", borderRadius: 8, background: "var(--surface-card)", color: "var(--text-primary)", font: "inherit" }}
               >
                 <option value={7}>Last 7 days</option>
                 <option value={30}>Last 30 days</option>
