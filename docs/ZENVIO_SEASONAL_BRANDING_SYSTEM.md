@@ -2,7 +2,7 @@
 
 **Date:** December 6, 2026
 **Scope:** website lockups, favicons, PWA icons, scheduling, manual controls, previews and history for seasonal Zenvio branding.
-**Status:** implemented in the development workspace, not deployed. Nothing was pushed, merged or applied to production.
+**Status:** the system is live on gozenvio.com (deployed December 6, 2026). The seasonal *display* redesign described in sections 4 and 13 is implemented in the development workspace only and has not been deployed.
 
 ## 1. Existing architecture discovered
 
@@ -38,24 +38,26 @@ src/lib/branding/assets.ts   asset family per theme
 
 ## 4. Artwork
 
-`node scripts/seasonal-icons.mjs` now emits **119 PNGs** into `public/brand/seasonal/` from the untouched source files (`icon-512.png`, `zenvio-primary.svg`, `zenvio-reversed.svg`, `zenvio-symbol.svg`, `zenvio-symbol-reversed.svg`):
+`node scripts/seasonal-icons.mjs` emits **99 PNGs** into `public/brand/seasonal/` from the untouched source files (`icon-512.png`, `zenvio-primary.svg`, `zenvio-reversed.svg`, `zenvio-symbol.svg`, `zenvio-symbol-reversed.svg`):
 
 - 11 sets (default + 10 themes) × 9 files: 512, 192, maskable 512, apple 180, favicon 32, wordmark, reversed wordmark, symbol, reversed symbol;
-- 20 decoration overlays: `{theme}-accent.png` (1152×282) and `{theme}-symbol-accent.png` (332×332).
+- each theme adds one compact prop (Santa hat, pumpkin, hearts, party hat, star, blossom, leaves, sun) anchored to the top-right of the mark at a fixed 58% of the mark width.
 
-The website renders the **original SVG** at its exact size and positions the transparent overlay so its empty centre coincides with the lockup (`width: 120%`, centred). That keeps the logo's size, baseline and proportions identical to the default state — the decorations appear around it, never instead of it. Overlay dead zones are verified pixel-by-pixel by the generator (zero non-transparent pixels over the artwork). Themes: Christmas, Halloween, Valentine's Day, New Year's, Independence Day, Easter, Spring, Summer, Fall/Autumn, Thanksgiving.
+The prop overlaps the original artwork instead of sitting in a margin, so it stays visible at header sizes (the earlier margin-overlay design reduced to stray dots). The seasonal symbol is full-bleed like the original symbol, so the mark no longer shrinks in compact slots; Zenvio HQ renders it at 26px. The generator verifies that every themed file differs from the default *inside the mark*, that dimensions/alpha are correct, and that lockup corners stay transparent. The default theme still uses the original SVGs; no default asset was regenerated or replaced.
 
-The default theme uses the original SVGs; no default asset was regenerated or replaced.
+Themes: Christmas, Halloween, Valentine's Day, New Year's, Independence Day, Easter, Spring, Summer, Fall/Autumn, Thanksgiving.
 
 ## 5. Website locations updated
 
-All `Logo` usages now render `BrandLogo`, which reads the provider: public header and footer, marketing sections, auth and registration, booking pages, reschedule/cancel/support, smart profiles, legal pages, workspace shell, portal, admin navigation and empty states. Dark chrome picks the reversed artwork through CSS; no client-side theme read is needed, so server-rendered HTML is already correct. Hardcoded fallback remains for any loading error.
+All `Logo` usages render `BrandLogo`, which reads the provider: public header and footer, marketing sections, auth and registration, booking pages, reschedule/cancel/support, smart profiles, legal pages, workspace shell, portal, Zenvio HQ, admin navigation and empty states. Dark chrome picks the reversed artwork through CSS; no client-side theme read is needed, so server-rendered HTML is already correct. The admin console's light/dark, desktop/mobile preview now renders the *themed* wordmark and symbol (previously it drew the original SVG with only the decoration overlay), so the preview cannot disagree with the live site. Hardcoded fallback remains for any loading error.
 
 ## 6. PWA and favicons
 
 - Manifest icons follow the active theme with versioned URLs and always list the original icon as a fallback.
 - Favicons and the apple touch icon follow the theme via `generateMetadata` (server-side, before JS).
-- Service worker cache bumped to `zenvio-static-v5`; caching rules unchanged (pages and API always from network).
+- Service worker cache bumped to `zenvio-static-v6`; caching rules unchanged (pages and API always from network). Brand imagery is network-first in the worker, so a theme switch cannot be masked by a stale image cache.
+- Every built-in asset URL carries `?v=<theme version>-<asset revision>` (`ASSET_REVISION` in `src/lib/branding/assets.ts`); the revision is bumped whenever the generated PNGs change, which invalidates browser and CDN copies. The manifest version string includes the same revision.
+- The install card uses the active themed 192 icon; installed-app icons still refresh on the platform's own schedule (iOS usually requires re-adding the app).
 - Custom themes're icons are rendered on demand (`/api/branding/asset/[slug]/…`) from the original bitmap plus the administrator's overlay, with long-lived immutable caching keyed by theme version.
 
 ## 7. Scheduler
@@ -101,11 +103,11 @@ All reads and writes go through `adminSession()`; mutations also require `sameOr
 | Check | Result |
 | --- | --- |
 | `./node_modules/.bin/tsc --noEmit` | pass, 0 diagnostics |
-| `npm test` | **784 / 784 pass** |
+| `npm test` | **832 / 832 pass** |
 | `npm run build` | pass; admin page, dynamic manifest, asset route, cron route all build |
-| Resolver tests | 19 new tests: priority conflicts, Halloween vs Fall, Thanksgiving rule, Easter computus (2026/2027), New Year wrap, time zone boundary, override + expiry, disabled themes, time-of-day, one-off windows, tie-breaking, next change, asset mapping, unsafe slug fallback, manifest/layout/admin guards |
-| Asset integrity | 119 PNGs verified: dimensions, alpha, dead-zone emptiness, every referenced built-in asset exists |
-| Themed website render | Verified end-to-end by temporarily pointing the no-database fallback at the scheduler (Christmas active on Dec 6): `data-brand="christmas"`, themed header at 1440, dark variant, mobile 390 and the legal page header were captured and inspected. The fallback was then reverted and rebuilt; `data-brand="default"` again |
+| Resolver tests | priority conflicts, Halloween vs Fall, Thanksgiving rule, Easter computus (2026/2027), New Year wrap, time zone boundary, override + expiry, disabled themes, time-of-day, one-off windows, tie-breaking, next change, asset mapping, unsafe slug fallback, manifest/layout/admin guards |
+| Asset integrity | 99 PNGs verified: dimensions, alpha, transparent lockup corners, every referenced built-in asset exists, and every theme differs from the default **inside the logo mark** (proves the prop is attached, not a margin speck) |
+| Themed website render | Verified end-to-end by temporarily pointing the no-database fallback at the scheduler (Christmas active on Dec 6): `data-brand="christmas"`; headers captured and inspected at 320, 360, 375, 390, 430, 768 and 1440, Zenvio HQ at 430 and 1440, and the auth logo at 390. The fallback was then reverted and rebuilt; `data-brand="default"` and the original lockup confirmed |
 | Public accessibility scan (axe 4.10.2) | `/`, `/legal`, `/pricing`, `/accessibility`: 0 violations after the change |
 | Runtime probes | manifest contains versioned themed/default icons; unknown custom asset returns a PNG fallback; cron endpoint resolves `default` with no database |
 
@@ -123,21 +125,54 @@ All reads and writes go through `adminSession()`; mutations also require `sameOr
 | Manual override + expiry | **Complete and verified** by tests |
 | Preview before publishing | Implemented but not verified in a signed-in browser |
 | Custom themes + overlay upload | Implemented; upload path not executed against a database in this workspace |
+| Built-in decorations visible at header sizes | **Complete and verified** in local renders from 320px to 1440px |
+| Admin preview matches the live themed logo | **Complete** — preview now renders the themed wordmark/symbol; not exercised in a signed-in browser |
 | History / audit | Implemented; schema and writes reviewed, not exercised live |
 | Cron reconcile endpoint | Implemented; scheduled job itself **not configured** (owner) |
 | Installed-icon refresh on every device | **Cannot be promised** — platform controlled |
 
-## 13. Known limitations and remaining issues
+## 13. Seasonal display fix (December 6, 2026)
+
+### Root cause
+
+1. **Decorations lived in the margins.** The generator drew every theme's decorations around the artwork and the website layered a second transparent sprite over a masked dead zone. The overlay canvas was then drawn at 120% (symbol 129.7%) of a logo that renders at 20–118px, so snowflakes and hats became 1–3px dots outside the mark. The HQ screenshot showed exactly that: a floating red blob and corner specks.
+2. **The seasonal symbol was inset to 66% of its canvas** (170px art inside 256px), while the original symbol is full-bleed. Compact logos (Zenvio HQ, admin, footer) therefore shrank by a third whenever a theme activated.
+3. **The admin preview rendered the original SVG** with only the overlay, so administrators saw the original logo with dots even when the live site used themed artwork.
+4. **Asset URLs only carried the database theme version**, which does not change when artwork is regenerated, so browsers/CDN could keep old PNGs.
+
+### Fix
+
+- `scripts/seasonal-icons.mjs` now places one prop (Santa hat, pumpkin, hearts, party hat, star, blossom, leaves, sun) at a fixed 58% of the mark, anchored to its top-right corner. The props overlap the artwork and are composited into the icon, wordmark and full-bleed symbol. Margins are no longer used and the old accent sprites are no longer generated or referenced for built-in themes.
+- The seasonal symbol is full-bleed (mark = 100% of the 256px canvas), matching the original symbol's size; HQ now renders it at 26px.
+- The admin preview uses `assets.wordmark`/`symbol` (and their reversed variants), so preview and live site cannot disagree.
+- `ASSET_REVISION` (currently `4`) is appended to every built-in and custom asset URL and to the manifest version, busting stale browser/CDN copies; the service worker is `zenvio-static-v6` and serves `/brand/*` network-first.
+- All other surfaces were already reading the single `BrandLogo` provider; no second theme system or navigation entry was added.
+
+### QA evidence
+
+Before/after captures live in `qa/`:
+
+| Surface | Before | After |
+| --- | --- | --- |
+| Zenvio HQ, 430px | `qa/before-hq-430.png` | `qa/after-hq-430.png` |
+| Zenvio HQ sidebar, 1440px | `qa/before-hq-desktop.png` | `qa/after-hq-desktop.png` |
+| Public header, 320–1440px | `qa/before-home-390.png` | `qa/after-home-{320,360,375,390,430,768,1440}.png` |
+| Auth logo, 390px | `qa/before-auth-390.png` | `qa/after-auth-390.png` |
+| Default fallback | — | `qa/default-home-390.png` |
+
+Automatic scheduling, manual priority, override expiry, time-zone evaluation, movable holidays, disabled themes, times and one-off windows are covered by the resolver tests listed above.
+
+## 14. Known limitations and remaining issues
 
 1. **Admin console not visually verified.** No database or admin session exists here, so the new dashboard, previews, schedule editor and uploads were type-checked and tested at the API level only.
 2. **Database paths unexercised.** Migration 111 and every write path need a staging database before release.
 3. **Installed PWA icons update on the platform's schedule.** Android/Chrome usually within a day of the manifest changing; iOS typically requires removing and re-adding the home-screen icon. The UI states this.
 4. **Cron job is not installed.** Resolution is traffic-independent, but automated history entries require an owner-configured scheduler (`CRON_SECRET`).
 5. **Uploaded overlays are raster-only by design** (PNG/WebP, re-encoded). SVG is rejected rather than sanitised.
-6. **Custom overlays are positioned by the same geometry as built-in sprites** (centre-dead-zone for lockups, right side for wordmark compositing); unusual artwork may need repositioning in a later iteration.
+6. **Custom overlay positioning is unchanged** (centre-dead-zone for lockups, right side for wordmark compositing); unusual uploaded artwork may need repositioning in a later iteration. Built-in themes no longer use overlays.
 7. Web-push and wallet-pass icons still use the original `icon-192.png`; they were intentionally left on the permanent mark because those surfaces are outside the app shell.
 
-## 14. Deployment status
+## 15. Deployment status
 
 Deployed to production on December 6, 2026 (`main`, Vercel deployment `dpl_F9dcj8ejAw85GPiVn2xsUCsVA7Ax`, promoted to gozenvio.com). The production build log shows `Applied 110_compliance_branding.sql` and `Applied 111_seasonal_branding_system.sql`, so both migrations are live and recorded in `private.schema_migrations`.
 

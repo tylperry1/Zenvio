@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Icon } from "./icons";
-
+import { useBranding } from "./branding-provider";
 
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
 const DISMISS_KEY = "zenvio.install.dismissed";
@@ -123,6 +123,8 @@ function dismissed() {
 
 /** Small, dismissible install card for phones and tablets inside the workspace. */
 export function InstallPrompt() {
+  const branding = useBranding();
+  const installIcon = branding.assets?.icon192 ?? "/brand/icon-192.png";
   const [event, setEvent] = useState<InstallEvent | null>(null);
   const [ios, setIos] = useState(false);
   const [open, setOpen] = useState(false);
@@ -155,7 +157,7 @@ export function InstallPrompt() {
   if (!open) return null;
   return (
     <aside className="pwa-install" role="dialog" aria-label="Install Zenvio">
-      <img src="/brand/icon-192.png" alt="" width={40} height={40} />
+      <img src={installIcon} alt="" width={40} height={40} />
       <div>
         <b>Add Zenvio to your home screen</b>
         {ios ? (

@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { brandAssets } from "@/lib/branding/assets";
+import { ASSET_REVISION, brandAssets } from "@/lib/branding/assets";
 import { resolveBranding } from "@/lib/branding/engine";
 import { loadBranding } from "@/lib/branding/store";
 
@@ -17,7 +17,7 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
   }
   const assets = brandAssets(theme);
   const original = brandAssets(null);
-  const version = theme ? `${theme.slug}-${theme.version}` : "default";
+  const version = theme ? `${theme.slug}-${theme.version}-${ASSET_REVISION}` : "default";
   const bust = (src: string) => `${src.split("?")[0]}?v=${encodeURIComponent(version)}`;
 
   const icons: MetadataRoute.Manifest["icons"] = [

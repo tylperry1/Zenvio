@@ -367,7 +367,7 @@ export function SeasonalBrandingAdmin() {
                 )}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={previewDark ? "/brand/zenvio-reversed.svg" : "/brand/zenvio-primary.svg"}
+                  src={previewDark ? assets.wordmarkReversed : assets.wordmark}
                   alt={`${previewLabel} header logo`}
                   height={28}
                 />
@@ -386,7 +386,7 @@ export function SeasonalBrandingAdmin() {
                   <img className="sb-lockup-accent" src={assets.symbolAccent} alt="" aria-hidden="true" />
                 )}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={previewDark ? "/brand/zenvio-symbol-reversed.svg" : "/brand/zenvio-symbol.svg"} alt="" height={22} />
+                <img src={previewDark ? assets.symbolReversed : assets.symbol} alt="" height={22} />
               </span>
               <span>© {new Date().getFullYear()} Zenvio</span>
               <span>Privacy · Terms</span>
