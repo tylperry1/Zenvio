@@ -1,17 +1,37 @@
 "use client";
 import Link from "next/link";
+import { useState } from "react";
+import { hqPost } from "./client";
 import type { ProvidersPayload } from "./types";
 import {
   HqBadge,
   HqEmpty,
+  HqFlash,
   HqHeading,
   HqPanel,
   HqStatus,
   HqTime,
+  useAction,
 } from "./ui";
+
+type ProviderProbe = {
+  ok: boolean;
+  provider: "gemini" | "groq";
+  requestedModel: string;
+  model: string;
+  latencyMs: number;
+  output: string | null;
+  reason: string | null;
+  error: string | null;
+  retryAt: string | null;
+};
 
 export function ProvidersView({ data }: { data: ProvidersPayload }) {
   const { gateway, settings, audit } = data;
+  const action = useAction();
+  const [probes, setProbes] = useState<
+    Partial<Record<"gemini" | "groq", ProviderProbe>>
+  >({});
   return (
     <>
       <HqHeading
@@ -25,6 +45,15 @@ export function ProvidersView({ data }: { data: ProvidersPayload }) {
             tone={gateway.ready ? "success" : "warning"}
           />
         }
+      />
+
+      <HqFlash
+        error={action.error}
+        notice={action.notice}
+        onDismiss={() => {
+          action.setError(null);
+          action.setNotice(null);
+        }}
       />
 
       <div className="hq-kpis">
@@ -64,6 +93,7 @@ export function ProvidersView({ data }: { data: ProvidersPayload }) {
                 <th>Free allowlist</th>
                 <th>Today</th>
                 <th>Quota state</th>
+                <th>Live check</th>
               </tr>
             </thead>
             <tbody>
@@ -97,6 +127,41 @@ export function ProvidersView({ data }: { data: ProvidersPayload }) {
                       </span>
                     ) : (
                       <span className="hq-cell-note">Available</span>
+                    )}
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="hq-button subtle"
+                      disabled={action.pending === provider.provider}
+                      onClick={() =>
+                        action.run(provider.provider, async () => {
+                          const response = await hqPost<{ result: ProviderProbe }>({
+                            action: "provider-test",
+                            provider: provider.provider,
+                          });
+                          setProbes((current) => ({
+                            ...current,
+                            [provider.provider]: response.result,
+                          }));
+                          action.setNotice(
+                            response.result.ok
+                              ? `${provider.label} answered in ${response.result.latencyMs} ms with ${response.result.model}.`
+                              : `${provider.label}: ${response.result.error || "the probe failed."}`,
+                          );
+                        })
+                      }
+                    >
+                      {action.pending === provider.provider ? "Testing…" : "Test connection"}
+                    </button>
+                    {probes[provider.provider] && (
+                      <span className="hq-cell-note">
+                        {probes[provider.provider]!.ok
+                          ? `Verified · ${probes[provider.provider]!.model} · ${
+                              probes[provider.provider]!.latencyMs
+                            } ms`
+                          : `Failed · ${probes[provider.provider]!.reason || "error"}`}
+                      </span>
                     )}
                   </td>
                 </tr>

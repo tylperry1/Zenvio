@@ -533,3 +533,278 @@ export async function gatewayStatus(): Promise<GatewayStatus> {
     spendCeilingMicros: 0,
   };
 }
+
+/**
+ * A live connectivity probe for the providers page. It makes exactly one tiny
+ * free-tier request through the same allowlist, key resolution and meters the
+ * worker uses, then reports the model the provider actually served, the
+ * round-trip latency and any provider error. Nothing here can reach a paid
+ * provider or a paid model.
+ */
+export type ProviderTestResult = {
+  ok: boolean;
+  provider: HqProvider;
+  requestedModel: string;
+  model: string;
+  latencyMs: number;
+  output: string | null;
+  reason: GatewayFailureReason | null;
+  error: string | null;
+  retryAt: string | null;
+};
+
+function providerErrorDetail(raw: string) {
+  try {
+    const parsed = JSON.parse(raw);
+    const message = parsed?.error?.message;
+    if (typeof message === "string" && message.trim()) {
+      return redactSensitive(message).text.replace(/\s+/g, " ").trim().slice(0, 300);
+    }
+  } catch {
+    // Fall through to the truncated body.
+  }
+  return redactSensitive(raw.replace(/\s+/g, " ").trim()).text.slice(0, 300);
+}
+
+async function auditProviderTest(
+  actor: string,
+  provider: HqProvider,
+  model: string,
+  ok: boolean,
+  detail: string,
+) {
+  await getPool().query(
+    `insert into hq.audit_logs(actor,action,target,detail)
+     values ($1,'hq.provider.test',$2,$3)`,
+    [actor, provider, JSON.stringify({ model, ok, detail })],
+  );
+}
+
+export async function testProviderConnection(
+  provider: HqProvider,
+  actor: string,
+): Promise<ProviderTestResult> {
+  assertFreeProvider(provider);
+  const base: ProviderTestResult = {
+    ok: false,
+    provider,
+    requestedModel: "",
+    model: "",
+    latencyMs: 0,
+    output: null,
+    reason: null,
+    error: null,
+    retryAt: null,
+  };
+
+  const settings = await readSettings();
+  const requested =
+    settings.provider_primary === provider
+      ? settings.model_primary
+      : settings.provider_secondary === provider
+        ? settings.model_secondary
+        : freeModels(provider)[0] || null;
+  if (!requested)
+    return {
+      ...base,
+      reason: "not_configured",
+      error: `${provider} has no free model configured.`,
+    };
+  try {
+    assertFreeModel(provider, requested);
+  } catch {
+    return {
+      ...base,
+      requestedModel: requested,
+      model: requested,
+      reason: "paid_blocked",
+      error: `“${requested}” is not on the ${provider} free allowlist.`,
+    };
+  }
+
+  const key = await providerKey(provider);
+  if (!key)
+    return {
+      ...base,
+      requestedModel: requested,
+      model: requested,
+      reason: "not_configured",
+      error: `No key is saved for ${provider}. Add it in Admin → Connections.`,
+    };
+
+  const started = Date.now();
+  try {
+    await reserveRequest(provider, requested, settings.daily_request_limit);
+  } catch (error) {
+    if (error instanceof QuotaBlocked)
+      return {
+        ...base,
+        requestedModel: requested,
+        model: requested,
+        latencyMs: Date.now() - started,
+        reason: "quota_exhausted",
+        error: error.message,
+        retryAt: error.retryAt,
+      };
+    return {
+      ...base,
+      requestedModel: requested,
+      model: requested,
+      latencyMs: Date.now() - started,
+      reason: "provider_error",
+      error: "The usage meter could not reserve this probe request.",
+    };
+  }
+
+  const probe = "Reply with exactly: ready";
+  let response: Response;
+  try {
+    response =
+      provider === "gemini"
+        ? await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+              requested,
+            )}:generateContent`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+              body: JSON.stringify({
+                systemInstruction: {
+                  parts: [{ text: "You are a connectivity probe. Answer with one word." }],
+                },
+                contents: [{ role: "user", parts: [{ text: probe }] }],
+                generationConfig: { maxOutputTokens: 64, temperature: 0 },
+              }),
+              signal: AbortSignal.timeout(20000),
+            },
+          )
+        : await fetch("https://api.groq.com/openai/v1/chat/completions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+            body: JSON.stringify({
+              model: requested,
+              messages: [
+                { role: "system", content: "You are a connectivity probe. Answer with one word." },
+                { role: "user", content: probe },
+              ],
+              max_tokens: 16,
+              temperature: 0,
+            }),
+            signal: AbortSignal.timeout(20000),
+          });
+  } catch {
+    const message = `The ${provider} probe timed out or could not be sent.`;
+    await recordFailure(provider, requested, message);
+    await auditProviderTest(actor, provider, requested, false, "unreachable");
+    return {
+      ...base,
+      requestedModel: requested,
+      model: requested,
+      latencyMs: Date.now() - started,
+      reason: "provider_error",
+      error: message,
+    };
+  }
+
+  const latencyMs = Date.now() - started;
+  const raw = await response.text().catch(() => "");
+  let data: any = null;
+  try {
+    data = raw ? JSON.parse(raw) : null;
+  } catch {
+    data = null;
+  }
+
+  if (!response.ok) {
+    const detail = providerErrorDetail(raw) || `HTTP ${response.status}`;
+    const message = `The ${provider} provider returned HTTP ${response.status}: ${detail}`;
+    await recordFailure(provider, requested, message);
+    let retryAt: string | null = null;
+    if (response.status === 429) {
+      retryAt = cooldownRetryAt();
+      await markCooldown(provider, requested, retryAt);
+    }
+    await auditProviderTest(actor, provider, requested, false, `HTTP ${response.status}`);
+    return {
+      ...base,
+      requestedModel: requested,
+      model: requested,
+      latencyMs,
+      reason: response.status === 429 ? "rate_limited" : "provider_error",
+      error: message,
+      retryAt,
+    };
+  }
+
+  if (!data) {
+    const message = "The provider returned an unreadable response.";
+    await recordFailure(provider, requested, message);
+    await auditProviderTest(actor, provider, requested, false, "unreadable");
+    return {
+      ...base,
+      requestedModel: requested,
+      model: requested,
+      latencyMs,
+      reason: "provider_error",
+      error: message,
+    };
+  }
+
+  let text = "";
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let model = requested;
+  if (provider === "gemini") {
+    const parts = data?.candidates?.[0]?.content?.parts;
+    if (Array.isArray(parts))
+      text = parts
+        .filter((part: any) => part?.thought !== true && typeof part?.text === "string")
+        .map((part: any) => part.text)
+        .join("")
+        .trim();
+    inputTokens = Number(data?.usageMetadata?.promptTokenCount || 0);
+    outputTokens = Number(
+      (data?.usageMetadata?.candidatesTokenCount || 0) +
+        (data?.usageMetadata?.thoughtsTokenCount || 0),
+    );
+    if (typeof data?.modelVersion === "string" && data.modelVersion) model = data.modelVersion;
+  } else {
+    text = String(data?.choices?.[0]?.message?.content || "").trim();
+    inputTokens = Number(data?.usage?.prompt_tokens || 0);
+    outputTokens = Number(data?.usage?.completion_tokens || 0);
+    if (typeof data?.model === "string" && data.model) model = data.model;
+  }
+  if (!Number.isSafeInteger(inputTokens) || inputTokens < 0) inputTokens = 0;
+  if (!Number.isSafeInteger(outputTokens) || outputTokens < 0) outputTokens = 0;
+  await recordTokens(provider, requested, inputTokens, outputTokens);
+
+  if (!text) {
+    const blocked = data?.promptFeedback?.blockReason;
+    const message = blocked
+      ? `The provider blocked the probe (${blocked}).`
+      : "The provider returned an empty response.";
+    await recordFailure(provider, requested, message);
+    await auditProviderTest(actor, provider, requested, false, message);
+    return {
+      ...base,
+      requestedModel: requested,
+      model,
+      latencyMs,
+      reason: "provider_error",
+      error: message,
+    };
+  }
+
+  await auditProviderTest(actor, provider, requested, true, `${latencyMs}ms`);
+  return {
+    ok: true,
+    provider,
+    requestedModel: requested,
+    model,
+    latencyMs,
+    output: text.slice(0, 200),
+    reason: null,
+    error: null,
+    retryAt: null,
+  };
+}
