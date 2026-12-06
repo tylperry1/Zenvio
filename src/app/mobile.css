@@ -21,7 +21,10 @@ html {
 @media (max-width: 900px), (pointer: coarse) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="image"]):not([type="submit"]):not([type="button"]):not([type="reset"]),
   select,
-  textarea {
+  textarea,
+  [contenteditable="true"],
+  [contenteditable=""],
+  [contenteditable="plaintext-only"] {
     font-size: 16px !important;
     line-height: 1.4;
   }
@@ -36,6 +39,43 @@ html {
   small,
   strong {
     overflow-wrap: anywhere;
+  }
+}
+
+/* A quick second tap on a control is the other way iOS magnifies a page: keep
+   the browser from reading it as the double-tap zoom gesture. */
+@media (pointer: coarse) {
+  a,
+  button,
+  [role="button"],
+  summary,
+  label,
+  input[type="checkbox"],
+  input[type="radio"],
+  select {
+    touch-action: manipulation;
+  }
+}
+
+/* A zoomed page is wider than it is visible, and a fixed sheet sized to the
+   layout viewport then runs off the right edge with its text clipped. The
+   assistant and support sheets follow the *visible* viewport here, so they stay
+   inside the screen at any zoom level. At 1x these variables equal the layout
+   viewport, so nothing moves. */
+@media (max-width: 640px) {
+  .as-panel {
+    left: var(--app-vv-left, 0px);
+    right: auto;
+    width: var(--app-vvw, 100%);
+    max-width: var(--app-vvw, 100%);
+  }
+
+  .sp-panel {
+    --sp-sheet-inset: max(12px, env(safe-area-inset-left));
+    left: calc(var(--app-vv-left, 0px) + var(--sp-sheet-inset));
+    right: auto;
+    width: calc(var(--app-vvw, 100vw) - var(--sp-sheet-inset) * 2);
+    max-width: calc(var(--app-vvw, 100vw) - var(--sp-sheet-inset) * 2);
   }
 }
 

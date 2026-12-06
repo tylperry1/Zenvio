@@ -28,6 +28,7 @@ import "./legal.css";
 import "./branding.css";
 import { BrandingProvider } from "@/components/branding-provider";
 import { getBrandingView } from "@/lib/branding/view";
+import { buildId } from "@/lib/build-version";
 
 const BASE_METADATA: Metadata = {
   title: {
@@ -136,6 +137,7 @@ export default async function RootLayout({
       lang="en"
       className={inter.variable}
       data-brand={branding.slug ?? "default"}
+      data-build={buildId()}
       style={{ "--brand-accent": branding.accent } as React.CSSProperties}
       suppressHydrationWarning
     >

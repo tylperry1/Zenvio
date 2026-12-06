@@ -8,6 +8,7 @@ import { isSupportCategory } from "../support-options";
 import { deliverWebPushToUser } from "../web-push";
 import { ApiError, body, sameOrigin, session, string, uuid } from "../server";
 import { helpArticles, helpCategories } from "./content.mjs";
+import { mergeCategories } from "./catalog.mjs";
 
 /** Article shape used by the public Help Center and the search engine. */
 export type HelpArticle = {
@@ -90,7 +91,8 @@ export async function helpCatalog(options: { includeBody?: boolean } = {}): Prom
   const includeBody = options.includeBody !== false;
   try {
     const db = getPool();
-    const [articles, categories, existing] = await Promise.all([
+    // Order matters: articles, then the seed check, then the category rows.
+    const [articles, existing, categories] = await Promise.all([
       db.query(
         `SELECT a.id::text, a.slug, a.title, a.description, coalesce(a.keywords,'{}') keywords,
                 a.kind, a.featured, a.updated_at, a.published_at, a.video_url,
@@ -106,19 +108,13 @@ export async function helpCatalog(options: { includeBody?: boolean } = {}): Prom
           ORDER BY a.kind, a.sort_order, a.title`,
       ),
       db.query(`SELECT count(*)::int total FROM private.support_kb_articles`),
-      // A shelf is public when the shelf itself is customer-facing, or when it
-      // already holds published customer articles. Categories that predate the
-      // editorial workflow were seeded for the internal board and can still carry
-      // the legacy `internal` audience, which would otherwise hide every public
-      // article behind a 404 category page.
+      // Only the category rows are read here: mergeCategories() decides which
+      // shelves are public and how many articles sit on each from the published
+      // articles themselves, so a stale category audience cannot hide them.
       db.query(
         `SELECT c.id::text, c.slug, c.name, coalesce(c.description,'') description,
-                coalesce(c.icon,'file') icon, c.sort_order,
-                count(a.id) FILTER (
-                  WHERE a.status = 'published' AND a.audience IN ('customer','both')
-                )::int article_count
+                coalesce(c.icon,'file') icon, c.sort_order
            FROM private.support_kb_categories c
-           LEFT JOIN private.support_kb_articles a ON a.category_id = c.id
           WHERE c.audience IN ('customer','both')
              OR EXISTS (
                   SELECT 1 FROM private.support_kb_articles pub
@@ -126,7 +122,6 @@ export async function helpCatalog(options: { includeBody?: boolean } = {}): Prom
                      AND pub.status = 'published'
                      AND pub.audience IN ('customer','both')
                 )
-          GROUP BY c.id
           ORDER BY c.sort_order, c.name`,
       ),
     ]);
@@ -138,34 +133,28 @@ export async function helpCatalog(options: { includeBody?: boolean } = {}): Prom
       return seedCatalog();
     }
 
+    const catalogArticles: HelpArticle[] = articles.rows.map((row) => ({
+      id: row.id,
+      slug: row.slug,
+      title: row.title,
+      description: row.description || "",
+      keywords: Array.isArray(row.keywords) ? row.keywords : [],
+      body: row.body || "",
+      categorySlug: row.category_slug || "",
+      categoryName: row.category_name || "Help Center",
+      categoryIcon: row.category_icon || "file",
+      kind: (row.kind || "article") as HelpArticle["kind"],
+      featured: row.featured === true,
+      updatedAt: iso(row.updated_at),
+      videoUrl: row.video_url || "",
+      helpfulCount: Number(row.helpful_count) || 0,
+      unhelpfulCount: Number(row.unhelpful_count) || 0,
+    }));
+
     return {
       source: "database",
-      articles: articles.rows.map((row) => ({
-        id: row.id,
-        slug: row.slug,
-        title: row.title,
-        description: row.description || "",
-        keywords: Array.isArray(row.keywords) ? row.keywords : [],
-        body: row.body || "",
-        categorySlug: row.category_slug || "",
-        categoryName: row.category_name || "Help Center",
-        categoryIcon: row.category_icon || "file",
-        kind: (row.kind || "article") as HelpArticle["kind"],
-        featured: row.featured === true,
-        updatedAt: iso(row.updated_at),
-        videoUrl: row.video_url || "",
-        helpfulCount: Number(row.helpful_count) || 0,
-        unhelpfulCount: Number(row.unhelpful_count) || 0,
-      })),
-      categories: categories.rows.map((row) => ({
-        id: row.id,
-        slug: row.slug,
-        name: row.name,
-        description: row.description || "",
-        icon: row.icon || "file",
-        sortOrder: Number(row.sort_order) || 0,
-        articleCount: Number(row.article_count) || 0,
-      })),
+      articles: catalogArticles,
+      categories: mergeCategories(categories.rows, catalogArticles),
     };
   } catch {
     return seedCatalog();
