@@ -63,6 +63,35 @@ test("non-GET requests are ignored", async () => {
   assert.equal(await dispatch(w, "https://gozenvio.com/_next/static/a.js", "cors", "POST"), false);
 });
 
+test("brand images revalidate over the network so new theme art lands", async () => {
+  const w = worker();
+  await dispatch(w, "https://gozenvio.com/brand/seasonal/christmas-192.png?v=christmas-1");
+  assert.deepEqual(w.cached, ["/brand/seasonal/christmas-192.png"]);
+  assert.ok(source.includes('zenvio-static-v6'), "cache version bumped for the update flow");
+  const brand = source.slice(source.indexOf('url.pathname.startsWith("/brand/")'));
+  assert.ok(brand.indexOf("await fetch(request)") < brand.indexOf("await cache.match(request)"), "network comes first");
+});
+
+test("installed app notices a newer deploy and reloads once", () => {
+  const register = fs.readFileSync("src/components/pwa.tsx", "utf8");
+  assert.ok(register.includes('updateViaCache: "none"'), "worker script bypasses the HTTP cache");
+  assert.ok(register.includes('addEventListener("controllerchange"'), "a new worker reloads the page");
+  assert.ok(register.includes('addEventListener("visibilitychange"'), "resume checks for updates");
+  assert.ok(register.includes('addEventListener("pageshow"'), "bfcache restores check for updates");
+  assert.ok(register.includes('BUILD_ENDPOINT = "/api/version"'));
+  assert.ok(register.includes("RELOAD_KEY"), "one reload per build, no loops");
+
+  const route = fs.readFileSync("src/app/api/version/route.ts", "utf8");
+  assert.ok(route.includes("no-store"));
+  assert.ok(route.includes("buildId"));
+
+  const layout = fs.readFileSync("src/app/layout.tsx", "utf8");
+  assert.ok(layout.includes("data-build={buildId()}"), "the served build is stamped on <html>");
+
+  const config = fs.readFileSync("next.config.ts", "utf8");
+  assert.ok(config.includes("/manifest.webmanifest"), "the manifest is never cached across themes");
+});
+
 test("event-stream requests are never intercepted", async () => {
   const w = worker();
   assert.equal(

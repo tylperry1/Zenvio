@@ -34,6 +34,12 @@ const config: NextConfig = {
         ],
       },
       {
+        // The manifest points at themed icons, so it must never be reused from a
+        // cache after the active theme changes.
+        source: "/manifest.webmanifest",
+        headers: [{ key: "Cache-Control", value: "no-store, max-age=0, must-revalidate" }],
+      },
+      {
         // The service worker must always be revalidated so fixes ship immediately.
         source: "/sw.js",
         headers: [

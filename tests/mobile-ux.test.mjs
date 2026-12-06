@@ -45,6 +45,18 @@ test("mobile baseline holds form controls at 16px", () => {
   assert.match(css, /@media \(max-width: 900px\), \(pointer: coarse\)/, "floor applies to phones and touch tablets");
 });
 
+test("full-screen sheets follow the visible viewport when Safari is zoomed", () => {
+  const css = fs.readFileSync("src/app/mobile.css", "utf8");
+  const viewport = fs.readFileSync("src/components/visual-viewport.tsx", "utf8");
+  // A zoomed page keeps its layout width while only part of it is visible, so a
+  // sheet sized to the layout viewport runs off the right edge and clips text.
+  assert.match(viewport, /--app-vvw/, "the visible width is published");
+  assert.match(viewport, /--app-vv-left/, "the visible left offset is published");
+  assert.match(css, /\.as-panel \{[^}]*width: var\(--app-vvw/, "the assistant sheet keeps the visible width");
+  assert.match(css, /\.sp-panel \{[^}]*max-width: calc\(var\(--app-vvw/, "the support sheet keeps the visible width");
+  assert.match(css, /@media \(pointer: coarse\)[^@]*touch-action: manipulation/, "controls do not treat a double tap as zoom");
+});
+
 test("floating surfaces stack across phone and tablet widths", () => {
   const css = fs.readFileSync("src/app/mobile.css", "utf8");
   // The consent card is up to 544px wide, so it reaches under the right-hand
