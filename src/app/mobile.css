@@ -1,0 +1,97 @@
+/*
+ * Zenvio mobile baseline — imported last in `src/app/layout.tsx`.
+ *
+ * 1. iOS Safari zooms the page when a focused form control computes to a text
+ *    size below 16px. That is the single cause behind the reported auto-zoom on
+ *    login, booking and chat fields. Safari's rule is a minimum, not a ratio, so
+ *    the fix is to hold a 16px floor on touch-sized screens — never to disable
+ *    zoom (no `maximum-scale`, no `user-scalable=no` anywhere in the app).
+ *    Feature sheets set 11–15px controls in dozens of places, so the floor has
+ *    to win the cascade here instead of drifting per screen.
+ * 2. `-webkit-text-size-adjust` stops iOS inflating text when a phone is turned
+ *    to landscape, which otherwise breaks measured layouts.
+ * 3. Nothing in this file hides overflow; genuine overflow is fixed at source.
+ */
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="image"]):not([type="submit"]):not([type="button"]):not([type="reset"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+    line-height: 1.4;
+  }
+
+  /* Long identifiers (emails, tokens, URLs, card numbers) wrap inside their
+     column instead of pushing the page sideways. */
+  p,
+  li,
+  dd,
+  td,
+  th,
+  small,
+  strong {
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Bottom-anchored surfaces stack instead of covering each other. The consent
+   notice publishes --legal-consent-height (see legal-consent-banner.tsx), so
+   launchers and the install card move above it rather than being blocked.
+   The notice card is up to 544px wide, so it reaches under the right-hand
+   launcher on any viewport narrower than ~740px — not just phones. */
+@media (max-width: 740px) {
+  body:has(.legal-consent) .vc-launcher {
+    bottom: calc(14px + env(safe-area-inset-bottom) + var(--legal-consent-height, 0px) + 8px);
+  }
+  body:has(.legal-consent) .as-launcher {
+    bottom: calc(var(--shell-floating-bottom, calc(var(--shell-bottom-nav, 0px) + 14px)) + var(--legal-consent-height, 0px) + 8px);
+  }
+  body:has(.legal-consent) .pwa-install {
+    bottom: calc(82px + env(safe-area-inset-bottom) + var(--legal-consent-height, 0px));
+  }
+}
+
+/* On a short screen the notice may not fill the viewport; it scrolls internally
+   instead, keeping its buttons in view. */
+@media (max-height: 520px) {
+  .legal-consent {
+    max-height: 70svh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+/* A short *and* narrow landscape phone cannot hold the header, the notice and a
+   floating launcher at once, so the notice takes the screen until answered and
+   the launcher returns immediately afterwards. Wider landscape phones keep the
+   launcher because the left-anchored notice no longer reaches it. */
+@media (max-height: 520px) and (max-width: 740px) {
+  body:has(.legal-consent) .vc-launcher,
+  body:has(.legal-consent) .as-launcher {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  body:has(.shell) .legal-consent {
+    bottom: calc(0.6rem + var(--shell-bottom-nav, 0px));
+  }
+
+  /* Icon-only controls inside overlays get a 44x44 touch target. WCAG 2.2 AA
+     requires 24x24; 44px is the iOS platform guideline and removes mis-taps on
+     the dense chat, support, dialog and rating controls. */
+  .modal-heading .icon-button,
+  .pwa-install .pwa-close,
+  .as-panel-actions .ui-btn-icon,
+  .shell-more-close,
+  .ds-root.ds-root .sp-rating button {
+    width: 44px;
+    height: 44px;
+    min-height: 0;
+  }
+}

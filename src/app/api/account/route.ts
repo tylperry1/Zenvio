@@ -5,6 +5,13 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest) {
   try {
     const { token } = await session();
+    if (request.nextUrl.searchParams.get("legal") === "1") {
+      const { legalAcceptanceStatus } = await import("@/lib/legal/acceptance");
+      return Response.json(
+        { acceptances: await legalAcceptanceStatus(token) },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
     if (request.nextUrl.searchParams.get("export") === "json") {
       const data = await exportAccount(token);
       return new Response(JSON.stringify(data, null, 2), {

@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { BrandLogo } from "./brand-logo";
 export function Icon({
   name,
   size = 20,
@@ -217,6 +218,8 @@ export function Icon({
         <path d="M8 21h8M12 17v4" />
       </>
     ),
+    expand: <path d="M9 4H4v5M15 4h5v5M20 15v5h-5M4 15v5h5" />,
+    collapse: <path d="M4 9h5V4M20 9h-5V4M20 15h-5v5M4 15h5v5" />,
   };
   return (
     <svg
@@ -242,26 +245,7 @@ export function Logo({
   light?: boolean;
   compact?: boolean;
 }) {
-  return (
-    <span
-      className={`logo ${light ? "logo-light" : ""} ${compact ? "logo-compact" : ""}`}
-    >
-      {/* Brand SVGs are outlined artwork, not text or an approximation of the mark. */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={
-          compact
-            ? light
-              ? "/brand/zenvio-symbol-reversed.svg"
-              : "/brand/zenvio-symbol.svg"
-            : light
-              ? "/brand/zenvio-reversed.svg"
-              : "/brand/zenvio-primary.svg"
-        }
-        alt="Zenvio"
-        width={compact ? 100 : 450}
-        height={compact ? 100 : 110}
-      />
-    </span>
-  );
+  // Every logo goes through the branding provider so the active seasonal
+  // lockup is used consistently across website, app and admin chrome.
+  return <BrandLogo light={light} compact={compact} />;
 }

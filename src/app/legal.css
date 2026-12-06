@@ -1,0 +1,125 @@
+/* Legal center, consent notice and privacy choice controls. */
+
+.legal-kicker {
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted, #6b7280);
+  margin-bottom: 0.4rem;
+}
+.legal-meta {
+  font-size: 0.85rem;
+  color: var(--muted, #6b7280);
+}
+.legal-summary {
+  font-size: 1.02rem;
+  line-height: 1.6;
+  max-width: 68ch;
+}
+.auth-consent {
+  display: flex;
+  gap: 0.55rem;
+  align-items: flex-start;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  margin: 0.9rem 0 0.35rem;
+  text-align: left;
+}
+.auth-consent input {
+  margin-top: 0.2rem;
+  flex: none;
+}
+.legal-consent {
+  position: fixed;
+  z-index: 70;
+  left: 1rem;
+  right: 1rem;
+  bottom: 1rem;
+  max-width: 34rem;
+  padding: 1rem 1.1rem;
+  border-radius: 14px;
+  background: var(--surface, #ffffff);
+  color: var(--ink, #151b38);
+  border: 1px solid var(--line, #e5e7eb);
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.16);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+.legal-consent p {
+  margin: 0 0 0.6rem;
+}
+.legal-consent-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.legal-consent .legal-consent-note {
+  margin: 0.6rem 0 0;
+  font-size: 0.78rem;
+  color: var(--muted, #6b7280);
+}
+.legal-choice {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 0.9rem 0;
+  border-bottom: 1px solid var(--line, #e5e7eb);
+}
+.legal-choice:last-of-type {
+  border-bottom: 0;
+}
+.legal-status {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.legal-choice-form {
+  display: grid;
+  gap: 0.8rem;
+  max-width: 34rem;
+}
+.legal-choice-form label {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+}
+@media (max-width: 560px) {
+  .legal-consent {
+    left: 0.6rem;
+    right: 0.6rem;
+    bottom: 0.6rem;
+  }
+}
+
+.account-legal {
+  margin: 1rem 0 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line, #e5e7eb);
+  font-size: 0.9rem;
+}
+.account-legal b { display: block; margin-bottom: 0.35rem; }
+.account-legal ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.account-legal small { display: block; margin-top: 0.35rem; color: var(--muted, #6b7280); }
+
+/* Links inside legal prose must not rely on colour alone (WCAG 1.4.1). */
+.legal-page p a:not(.button),
+.legal-page li a:not(.button),
+.legal-page td a:not(.button),
+.legal-page dd a:not(.button),
+.legal-note a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.legal-page p a:not(.button):hover,
+.legal-page li a:not(.button):hover,
+.legal-page td a:not(.button):hover {
+  text-decoration-thickness: 2px;
+}

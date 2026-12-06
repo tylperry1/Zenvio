@@ -94,8 +94,10 @@ html[data-theme="dark"] .zv-site-logo .logo-light { display: inline-flex; }
 .zv-site-mobile > summary {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  /* Shown from 900px down, so every device that gets the menu gets a 44px
+     target (40px was below the iOS guideline at tablet widths). */
+  width: 44px;
+  height: 44px;
   list-style: none;
   cursor: pointer;
   border: 1px solid var(--border);
@@ -274,11 +276,19 @@ html[data-theme="dark"] .zv-site-logo .logo-light { display: inline-flex; }
   .zv-site-footer-inner { grid-template-columns: 1fr; gap: 26px; }
   .zv-site-footer-inner > span { white-space: normal; }
 }
+/* A 320px phone cannot hold the 144px logo, the CTA and the 44px menu button at
+   once (340px of content in a 292px bar), and the header sits inside
+   `overflow: clip`, so the menu was clipped off-screen. The menu repeats the
+   same CTA as `.zv-site-menu-cta`, so the header keeps its navigation intact
+   and drops the duplicate action below 380px. */
+@media (max-width: 380px) {
+  .zv-site-actions .zv-site-cta { display: none; }
+}
 @media (max-width: 600px) {
   .zv-site-bar { width: calc(100% - 28px); min-height: 60px; gap: 10px; }
   .zv-site-logo .logo img { width: 100px; }
   .zv-site-cta { min-height: 36px; padding: 0 12px; font-size: 12.5px; }
-  .zv-site-mobile > summary { width: 36px; height: 36px; }
+  .zv-site-mobile > summary { width: 44px; height: 44px; }
   .zv-site-main { width: calc(100% - 32px); padding: 36px 0 60px; }
   .zv-site-hero { margin-bottom: 34px; }
   .zv-site-hero h1 { font-size: 33px; }

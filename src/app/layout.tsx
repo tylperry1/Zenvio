@@ -24,7 +24,12 @@ import "./growth-suite.css";
 import "./rebrand.css";
 import "./profile-studio.css";
 import "./public-site.css";
-export const metadata: Metadata = {
+import "./legal.css";
+import "./branding.css";
+import { BrandingProvider } from "@/components/branding-provider";
+import { getBrandingView } from "@/lib/branding/view";
+
+const BASE_METADATA: Metadata = {
   title: {
     default: "Zenvio — Good things, on the calendar.",
     template: "%s | Zenvio",
@@ -72,21 +77,49 @@ export const metadata: Metadata = {
     images: ["/brand/og-share.png"],
   },
 };
-export const viewport: Viewport = { themeColor: "#151B38" };
+// Responsive viewport only: width and initial scale, no zoom restrictions.
+// Pinch-to-zoom and text resizing must keep working on every device.
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#151B38",
+};
+
+// Favicons follow the active seasonal theme, with the original icons as the
+// permanent fallback. This is resolved on the server, so a themed favicon is in
+// the HTML before any client JavaScript runs.
+export async function generateMetadata(): Promise<Metadata> {
+  const branding = await getBrandingView();
+  if (!branding.slug) return BASE_METADATA;
+  return {
+    ...BASE_METADATA,
+    icons: {
+      icon: [
+        { url: branding.assets.favicon32, sizes: "32x32", type: "image/png" },
+        { url: "/icon.svg", type: "image/svg+xml" },
+      ],
+      apple: [{ url: branding.assets.apple180, sizes: "180x180", type: "image/png" }],
+    },
+  };
+}
+import "./mobile.css";
 import {LaunchBanner} from "@/components/launch-banner";
 import { PublicThemeSync } from "@/components/public-theme-sync";
 import { AnalyticsTracker } from "@/components/analytics-tracker";
+import { LegalConsentBanner } from "@/components/legal-consent-banner";
 import { ThemeBootScript } from "@/components/theme-boot";
 import { ThemeProvider } from "@/components/theme-control";
+import { VisualViewportVars } from "@/components/visual-viewport";
 import { themeSessionActive } from "@/lib/theme-session";
 export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const [controls, signedIn] = await Promise.all([
+  const [controls, signedIn, branding] = await Promise.all([
     (await import("@/lib/launch-controls")).launchControls(),
     themeSessionActive(),
+    getBrandingView(),
   ]);
   const body = (
     <>
@@ -94,22 +127,32 @@ export default async function RootLayout({
       {children}
       <ServiceWorkerRegister />
       <AnalyticsTracker />
+      <LegalConsentBanner />
       <PublicChat signedIn={signedIn} />
     </>
   );
   return (
-    <html lang="en" className={inter.variable} suppressHydrationWarning>
+    <html
+      lang="en"
+      className={inter.variable}
+      data-brand={branding.slug ?? "default"}
+      style={{ "--brand-accent": branding.accent } as React.CSSProperties}
+      suppressHydrationWarning
+    >
       <body data-smart-cards={String(controls.features.smartCards)} data-growth={String(controls.features.growth)} data-assistant={String(controls.features.assistant)} suppressHydrationWarning>
         {/* Boot on every route so public pages honor stored/system theme on first paint. */}
         <ThemeBootScript />
-        {signedIn ? (
-          <ThemeProvider>{body}</ThemeProvider>
-        ) : (
-          <>
-            <PublicThemeSync />
-            {body}
-          </>
-        )}
+        <BrandingProvider value={branding}>
+          <VisualViewportVars />
+          {signedIn ? (
+            <ThemeProvider>{body}</ThemeProvider>
+          ) : (
+            <>
+              <PublicThemeSync />
+              {body}
+            </>
+          )}
+        </BrandingProvider>
       </body>
     </html>
   );
