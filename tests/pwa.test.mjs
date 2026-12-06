@@ -203,11 +203,14 @@ test("installed app notices a newer deploy and reports the active theme", () => 
 
 test("head icons resolve the active theme on prerendered pages too", () => {
   const layout = fs.readFileSync("src/app/layout.tsx", "utf8");
-  // The metadata is static, so it may only advertise permanent URLs.
-  assert.ok(layout.includes('url: "/icon.svg"'));
+  // Favicons stay on permanent URLs served by themed routes. The tab icon and
+  // share card add the active theme version, so a cache that keyed on the old
+  // artwork refetches instead of pinning the previous theme.
+  assert.ok(layout.includes("generateMetadata"), "the active theme version is read per request");
   assert.ok(layout.includes('url: "/brand/favicon-32.png"'));
   assert.ok(layout.includes('url: "/brand/apple-touch-icon.png"'));
-  assert.ok(!layout.includes("generateMetadata"), "metadata no longer freezes a theme at build time");
+  assert.ok(layout.includes("const tabIcon = `/icon.svg?${version}`"), "the tab icon URL is versioned");
+  assert.ok(layout.includes("const shareImage = `/brand/og-share.png?${version}`"), "the share card URL is versioned");
   const headIcons = layout.slice(layout.indexOf("icons: {"), layout.indexOf("manifest:"));
   assert.ok(!headIcons.includes("/brand/seasonal/"), "the head never links a theme-specific file");
 

@@ -56,7 +56,7 @@ All `Logo` usages render `BrandLogo`, which reads the provider: public header an
 ## 6. PWA and favicons
 
 - Manifest icons follow the active theme with versioned URLs and always list the original icon as a fallback.
-- Favicons and the apple touch icon keep permanent URLs in the metadata (`/icon.svg`, `/brand/favicon-32.png`, `/brand/apple-touch-icon.png`) that are served by routes resolving the theme per request, so even a prerendered page advertises the current artwork instead of the build-time default.
+- Favicons and the apple touch icon keep permanent URLs in the metadata (`/icon.svg`, `/brand/favicon-32.png`, `/brand/apple-touch-icon.png`) that are served by routes resolving the theme per request, so even a prerendered page advertises the current artwork instead of the build-time default. The SVG tab icon and the Open Graph/Twitter card additionally append the active theme version (`?v=<version>-<asset revision>`) so a browser-tab or social-preview cache that keyed on the previous URL refetches after a theme edit.
 - The service worker cache name is derived from the manifest's theme version (`zenvio-static-<theme>-<version>-<revision>`), so a theme switch renames the cache and deletes the previous season's copies with no manual bump; pages and API always come from the network and brand imagery is network-first, so a theme switch cannot be masked by a stale image cache.
 - Every built-in asset URL carries `?v=<theme version>-<asset revision>` (`ASSET_REVISION` in `src/lib/branding/assets.ts`); the revision is bumped whenever the generated PNGs change, which invalidates browser and CDN copies. The manifest version string includes the same revision.
 - The install card uses the active themed 192 icon; installed-app icons still refresh on the platform's own schedule (iOS usually requires re-adding the app).
@@ -177,7 +177,7 @@ Automatic scheduling, manual priority, override expiry, time-zone evaluation, mo
 5. **Uploaded overlays are raster-only by design** (PNG/WebP, re-encoded). SVG is rejected rather than sanitised.
 6. **Custom overlay positioning is unchanged** (centre-dead-zone for lockups, right side for wordmark compositing); unusual uploaded artwork may need repositioning in a later iteration. Built-in themes no longer use overlays.
 7. **Artwork is captured at delivery.** A Web Push notification keeps the icon it was sent with, and a pass already installed in a phone's wallet keeps its original icon until it is re-added (Apple passes are static files; Google objects refresh the next time the owner adds the pass). Google's logo URL must be public HTTPS, so it is omitted in non-HTTPS development.
-8. **Fixed URLs are cached by third parties.** `/icon.svg` and `/brand/og-share.png` keep their URLs, so their routes send a five-minute shared cache. Browsers may keep a tab icon longer, and Slack, X, iMessage and similar services can keep an older share card until they re-scrape the page.
+8. **Fixed paths are cached by third parties.** `/icon.svg` and `/brand/og-share.png` keep their paths, so their routes send a five-minute shared cache and browsers may keep a tab icon longer. The metadata now appends the active theme version (`?v=<version>-<asset revision>`), so a theme change produces new URLs that bypass a stale tab-icon or preview cache; a crawler that already stored the old URL can still show the old card until it re-scrapes the page.
 
 ## 15. Deployment status
 
@@ -222,7 +222,8 @@ Live checks after promotion: `/`, `/accessibility`, `/legal`, `/cookies`, `/priv
 - `/brand/og-share.png` is now a route (`src/app/brand/og-share.png/route.ts`). The original card moved to `public/brand/og-share-base.png`; the old static path was removed so it cannot shadow the route. With no theme the route returns the base file byte for byte. With a theme, `ogSharePng()` clears only the top-left lockup with the local gradient and redraws the themed white wordmark at the same size and position. The headline, gradient and tagline are untouched.
 - Both routes call `activeTheme()` per request and reuse `src/lib/branding/icon.ts`. `composeCustomWordmark()` now also serves the custom-theme wordmark for `/api/branding/asset/[slug]/[file]`, so that composition exists once rather than twice.
 - `next.config.ts` rewrites `/icon.svg` to the route and traces the seasonal PNG family for that route and `/brand/og-share.png`, so a standalone build can still read the artwork.
-- No new theme table, resolver, admin control or redesign; `src/app/layout.tsx` still advertises the same two URLs.
+- No new theme table, resolver, admin control or redesign; `src/app/layout.tsx` still advertises the same two paths, now versioned.
+- The metadata URLs carry the active theme version: `/icon.svg?v=<version>-<asset revision>` and `/brand/og-share.png?v=<version>-<asset revision>`, using the same `themedVersion()` token as the generated artwork. Editing a theme (or bumping `ASSET_REVISION`) changes the metadata URL, so browser-tab and social-preview caches refetch instead of keeping the previous icon or card. With no theme the metadata keeps the unversioned original URLs.
 
 ### Alignment fix (all built-in themes)
 
@@ -240,3 +241,4 @@ Verified by rendering all eleven cards and icons offline: every card's white let
 | Local `next start` with no theme | `/icon.svg` returns 200 `image/svg+xml` with the original vector; `/brand/og-share.png` returns 200 `image/png`, 1200x630, byte-identical to the base file |
 | Themed render (unit test) | the Christmas card differs from the default card and stays 1200x630; the themed wordmark renders |
 | Cleanup | `src/app/icon.svg` and `public/brand/og-share.png` no longer exist as static files, pinned by the test above |
+| Versioned metadata | the `icons` and `openGraph`/`twitter` URLs include `?v=<theme version>-<asset revision>` when a theme is active, and the token matches the artwork URLs |

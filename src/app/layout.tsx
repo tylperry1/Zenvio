@@ -27,6 +27,7 @@ import "./public-site.css";
 import "./legal.css";
 import "./branding.css";
 import { BrandingProvider } from "@/components/branding-provider";
+import { themedVersion } from "@/lib/branding/assets";
 import { getBrandingView } from "@/lib/branding/view";
 import { buildId } from "@/lib/build-version";
 
@@ -86,11 +87,40 @@ export const viewport: Viewport = {
   themeColor: "#151B38",
 };
 
-// The head links stay on permanent URLs. Those URLs are served by routes that
-// resolve the active seasonal theme per request (see the beforeFiles rewrites
-// in next.config.ts), so even a prerendered page advertises the current tab,
-// favicon and apple-touch artwork instead of the build-time default.
-export const metadata: Metadata = BASE_METADATA;
+// The head links stay on permanent URLs, served by routes that resolve the
+// active seasonal theme per request (see the beforeFiles rewrites in
+// next.config.ts). The SVG tab icon and the share card also carry the active
+// theme version, so a browser-tab or social-preview cache that keyed on the
+// old URL refetches when a theme is edited.
+export async function generateMetadata(): Promise<Metadata> {
+  const branding = await getBrandingView();
+  if (!branding.slug) return BASE_METADATA;
+  const version = themedVersion(branding.version);
+  const tabIcon = `/icon.svg?${version}`;
+  const shareImage = `/brand/og-share.png?${version}`;
+  return {
+    ...BASE_METADATA,
+    icons: {
+      icon: [
+        { url: tabIcon, type: "image/svg+xml" },
+        { url: "/brand/favicon-32.png", sizes: "32x32", type: "image/png" },
+      ],
+      apple: [{ url: "/brand/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+    },
+    openGraph: {
+      ...BASE_METADATA.openGraph,
+      images: [
+        {
+          url: shareImage,
+          width: 1200,
+          height: 630,
+          alt: "Zenvio — Good things, on the calendar.",
+        },
+      ],
+    },
+    twitter: { ...BASE_METADATA.twitter, images: [shareImage] },
+  };
+}
 import "./mobile.css";
 import {LaunchBanner} from "@/components/launch-banner";
 import { PublicThemeSync } from "@/components/public-theme-sync";
