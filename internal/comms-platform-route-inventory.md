@@ -425,9 +425,9 @@ Related: `src/lib/billing-readiness.ts`, `src/lib/pricing-activation.ts`, `src/c
 ## 7. Entitlements overview
 
 ### Plan ceilings — `src/lib/entitlement-policy.ts`
-Plans: `individual`, `team`, `free`, `pro`, `business`, `teams`, plus proposed v4 `starter` / `professional` / `enterprise`.
+Plans: `free`, `starter`, `professional`, `business` (Team) and `enterprise`. Retired `individual`, `solo`, `team`, `teams` and `pro` ids resolve through `PLAN_ALIASES`.
 Limits: `types`, `calendars`, `envelopes`, `workflows`.
-Team capacity: `isTeamCapacityPlan()` — v3 `team`/`teams`; v4 `business` when `catalog_version` starts with `2026-11-v4`.
+Team capacity: `isTeamCapacityPlan()` recognizes `business` and its legacy aliases.
 
 ### Usage enforcement — `src/lib/entitlements.ts`
 - `entitlementUsage()` → effective plan (subscription / override / free), seats, usage counts, envelope budget
@@ -440,9 +440,10 @@ Allowances from `src/lib/pricing-catalog.mjs` (`PLAN_ALLOWANCES`):
 
 | Plan | emails | AI | envelopes | video min | storage |
 | --- | --- | --- | --- | --- | --- |
-| starter | 500 | 150 | 10 | 120 | 2 GB |
-| professional | 1000 | 300 | 20 | 240 | 5 GB |
-| business (Team) | 1500 | 450 | 30 | 360 | 10 GB |
+| free | 100 | 0 | 0 | 0 | 100 MB |
+| starter | 500 | 25 | 5 | 60 | 1 GB |
+| professional | 2000 | 200 | 20 | 240 | 5 GB |
+| business (Team) | 5000 | 500 | 50 | 600 | 15 GB |
 
 `reserveSubscriptionUnits` / `settleSubscriptionUnits` enforce only when catalog version matches and status is active/trialing (legacy unenforced).
 Allowances are the single `PLAN_ALLOWANCES` table in the canonical module.

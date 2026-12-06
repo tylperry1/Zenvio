@@ -4,6 +4,8 @@
 **Direction:** Clear & Connected (cobalt / midnight / light surfaces)  
 **Method:** Production Playwright screenshots + CSS/theme review. Authenticated dense screens not live-rendered here.
 
+> **Historical snapshot (2026-11-16).** The pricing note below records the v3 catalog at audit time. Current prices and limits are in [PRICING_AND_BILLING.md](../docs/PRICING_AND_BILLING.md).
+
 ## Summary
 
 Public marketing, auth, help, and pricing present as a coherent premium SaaS surface. Production smoke found **no horizontal overflow** at 375–1920. Marketplace storefront remains **visibility-gated** (404). Dark-mode hardcodes on marketplace shop chips/panels and booking profile cards were tokenized in this pass.
@@ -30,7 +32,7 @@ Artifacts: `/opt/cursor/artifacts/`
 | Surface | Hierarchy | Contrast | Spacing | Cards | Responsive | Theme | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Marketing home | PASS | PASS | PASS | OK | PASS | spot | Brand-forward hero retained |
-| Pricing | PASS | PASS | PASS | OK | PASS | spot dark shot | Live catalog still v3 Individual/Teams |
+| Pricing | PASS | PASS | PASS | OK | PASS | spot dark shot | At audit time the live catalog was v3 Individual/Teams; current terms follow PRICING_AND_BILLING.md |
 | Sign-up / Sign-in | PASS | PASS | PASS | OK | PASS | default | Public signup open |
 | Help / Contact / Support | PASS | PASS | PASS | OK | PASS | default | |
 | Demo | PASS load | — | — | — | PASS | — | Interactive; deep visual not scored |

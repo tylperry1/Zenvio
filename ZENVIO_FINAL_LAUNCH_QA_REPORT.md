@@ -7,6 +7,8 @@
 **Public site:** https://gozenvio.com
 **Pricing catalog in production:** `2026-11-v4` (preview), paid enrollment closed
 
+> **Pricing snapshot:** This report records the 2026-11-24 audit state, when the legacy v3 prices were still live. They were deactivated and archived afterward; see [LEGACY_PRICING_REMOVAL_REPORT.md](LEGACY_PRICING_REMOVAL_REPORT.md). Current canonical terms are in [docs/PRICING_AND_BILLING.md](docs/PRICING_AND_BILLING.md).
+
 > This report distinguishes **verified in production**, **verified in a safe test environment**, **automated tests only**, **not tested**, and **blocked**. A passing build is not treated as proof that a customer journey works, and no payment, email or booking is claimed to have succeeded without direct evidence.
 
 ---
@@ -148,7 +150,7 @@ Zenvio's **free-tier production platform is live and functionally sound**. The t
 | ID | Finding | Severity | Evidence | Correction |
 |---|---|---|---|---|
 | M-1 | Email verification is not enforced at signup | Medium | Production signup succeeded unverified | Decide policy; enable verification when mail is live |
-| M-2 | Legacy v3 checkout code path and live v3 prices remain | Medium | `resolveChangeRequest` accepts `individual`/`team`; live v3 prices $29.99/$49.99 exist. Currently unreachable because `checkoutEnabled:false` | Hard-disable v3 enrollment unless the account has an active v3 subscription |
+| M-2 | Legacy v3 checkout code path and live v3 prices remained at audit time | Medium | `resolveChangeRequest` accepts `individual`/`team`; live v3 prices $29.99/$49.99 existed then. Unreachable at audit time because `checkoutEnabled:false` | Hard-disable v3 enrollment unless the account has an active v3 subscription |
 | M-3 | Authenticated `/api/billing` returns `catalog.version = 2026-11-v3` while the surface is v4 preview | Low | Production API response | Return the catalog that matches the exposed surface |
 | M-4 | `/api/support` 401 console error on every public page | Low (fixed) | 40-page browser run: `GET /api/support → 401`, then `/api/support/visitor → 200` | The root layout's existing session check now decides whether the launcher renders, so public pages make no support request at all and the 401 probe is gone |
 | M-5 | Pricing grid is 3 + 2 at 1440 px with an empty third column and uneven card weight | Low | `artifacts/qa/pricing-1440.png` | Centre the second row or use a 5-column/auto-fit layout at wide widths |
@@ -237,7 +239,7 @@ Both changes are uncommitted, per the fixing policy.
 | Extra seat | month | $5.00 | 500 | `price_1Uf856QMz0wiUqo0usROIFRC` | PASS |
 | Extra seat | year | $48.00 | 4800 | `price_1Uf856QMz0wiUqo08pX6WTJv` | PASS |
 
-All eight rows are `livemode: true`, USD, `interval_count: 1`, and carry `zenvio_catalog_version=2026-11-v4`. Legacy v3 prices ($29.99 Individual, $49.99 Teams, $9.99 seat) also exist and are live.
+All eight rows are `livemode: true`, USD, `interval_count: 1`, and carry `zenvio_catalog_version=2026-11-v4`. Legacy v3 prices ($29.99 Individual, $49.99 Teams, $9.99 seat) also existed and were live at this audit snapshot; they were deactivated and archived afterward.
 
 **What this proves:** the live catalog is provisioned correctly.
 **What this does not prove:** that checkout, proration, seats, cancellation, dunning or refunds work.
