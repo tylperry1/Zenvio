@@ -4,6 +4,7 @@ import { ProfileStudio } from "./profile-studio";
 import { Icon } from "./icons";
 import { Alert, Card, Field, Skeleton } from "./ui";
 import { industries } from "@/lib/contractor";
+import { HelpLink } from "@/components/help/help-link";
 
 type Details = {
   website: string;
@@ -99,6 +100,7 @@ export function BookingDesign({
       title="Booking page design"
       description="Cover image, logo, links and instructions guests see on your booking pages. Your booking links don’t change."
       className="bd-card"
+      actions={<HelpLink topic="bookingDesign" from="/app/booking" />}
     >
       {error && <Alert tone="danger">{error}</Alert>}
       {!d && !error && <Skeleton rows={5} />}

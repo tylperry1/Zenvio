@@ -162,7 +162,7 @@ export async function supportGet(request: NextRequest, staff: boolean) {
     if (after === "0") {
       const ticketRow = (
         await db.query(
-          `SELECT t.id,t.subject,t.status,t.category,t.priority,t.rating,t.created_at,t.updated_at,t.assigned_to,t.first_response_at,t.resolved_at
+          `SELECT t.id,t.ticket_number,t.subject,t.status,t.category,t.priority,t.rating,t.created_at,t.updated_at,t.assigned_to,t.first_response_at,t.resolved_at
                   ${staff ? ',t.page,t.user_id,coalesce(u.name,t.visitor_name) customer_name,coalesce(u.email,t.visitor_email) customer_email,u."createdAt" customer_since,a.name assignee_name,(t.user_id IS NULL) visitor' : ""}
              FROM private.support_tickets t LEFT JOIN public."user" u ON u.id=t.user_id LEFT JOIN public."user" a ON a.id=t.assigned_to WHERE t.id=$1`,
           [id],
@@ -209,7 +209,7 @@ export async function supportGet(request: NextRequest, staff: boolean) {
   const category = isSupportCategory(params.get("category")) ? params.get("category")! : "";
   const filterStatus = status === "active" ? "active" : status;
   const tickets = await db.query(
-    `SELECT t.id,t.subject,t.status,t.assigned_to,t.updated_at,t.created_at,t.category,t.priority,t.rating,coalesce(u.name,t.visitor_name) name,
+    `SELECT t.id,t.ticket_number,t.subject,t.status,t.assigned_to,t.updated_at,t.created_at,t.category,t.priority,t.rating,coalesce(u.name,t.visitor_name) name,
        ${staff ? "coalesce(u.email,t.visitor_email) email,a.name assignee_name,(t.user_id IS NULL) visitor,t.escalation_level,t.sla_first_due_at,t.sla_resolve_due_at,t.sla_first_breached,t.sla_resolve_breached," : ""}
        (SELECT CASE WHEN EXISTS(SELECT 1 FROM private.support_attachments a WHERE a.message_id=m.id) THEN 'Image: '||m.content ELSE m.content END
           FROM private.support_messages m WHERE m.ticket_id=t.id AND NOT m.internal ORDER BY m.id DESC LIMIT 1) preview,
