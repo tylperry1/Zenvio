@@ -446,5 +446,6 @@ export function relativeTime(s?: string | null) {
   if (d < 30) return `${d} day${d === 1 ? "" : "s"} ago`;
   return new Date(s).toLocaleDateString(undefined, { dateStyle: "medium" });
 }
-export const usd = (cents: number) =>
-  (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
+// Defined in a server-safe module so Server Components can call it; re-exported
+// here so client code keeps importing the formatter from the design system.
+export { usd } from "@/lib/format";

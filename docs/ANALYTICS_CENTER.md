@@ -181,3 +181,9 @@ Not executed (and not claimed): authenticated browser QA, mobile viewport checks
 | Production functionality | None — no migration applied, no deploy, no billing or Stripe change |
 
 Nothing in this change enables checkout, alters a price, modifies a Stripe object or webhook, changes a feature flag, or deletes data.
+
+## 14. Fix: Analytics Center failed to render (December 6, 2026)
+
+The console rendered the admin error boundary ("We couldn’t open that admin screen") instead of any analytics view. The overview, revenue and links views called `usd()` imported from `src/components/ds.tsx`, which is a `"use client"` module. A Server Component can render a client module's components, but it cannot invoke a plain function exported from one: React hands the server a client reference and the call throws at render time — after the page's `try/catch` around the report, which is why the error boundary appeared instead of the "This report could not load" panel. It reproduces as `Attempted to call usd() from the server but usd is on the client`.
+
+`usd` now lives in `src/lib/format.ts` (no `"use client"`), `src/components/ds.tsx` re-exports it for client code, and the three server views import it from `@/lib/format`. A local Next probe confirmed the old pattern returns 500 with that error and the new import returns 200. A test pins the server-safe import so a future edit cannot move currency formatting back behind the client boundary.
