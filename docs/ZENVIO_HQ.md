@@ -49,7 +49,7 @@ system.
 
 | Layer | Location | Responsibility |
 | --- | --- | --- |
-| Schema | `postgres/migrations/049_hq.sql`, `050_hq_legal_company.sql` | HQ tables, seeds, constraints, audit immutability |
+| Schema | `postgres/migrations/114_hq.sql`, `115_hq_legal_company.sql` | HQ tables, seeds, constraints, audit immutability |
 | Registry | `src/lib/hq/registry.ts` | Five departments and directors, tools, statuses |
 | Policy | `src/lib/hq/policy.ts` | Restricted intents, approval kinds, $0 AI ceiling |
 | Routing | `src/lib/hq/commands.ts` | CEO command parsing, department routing, handoffs |
@@ -331,11 +331,11 @@ offline. There is no fake animation: an idle director is idle.
 
 ## Data model
 
-`049_hq.sql` provides departments, agents, settings, objectives, projects, tasks,
+`114_hq.sql` provides departments, agents, settings, objectives, projects, tasks,
 executions, communications, memory, documents, approvals, reports, activity,
 audit and provider usage.
 
-`050_hq_legal_company.sql` is additive and:
+`115_hq_legal_company.sql` is additive and:
 
 - extends the department, approval and report constraints;
 - adds approval detail columns and Company Brain category/status/version;

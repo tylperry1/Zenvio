@@ -267,7 +267,7 @@ test("handoff lines are parsed only for a different department", () => {
 /* ------------------------------------------------------------------ schema */
 
 test("the HQ migration is isolated, complete and append-only where required", () => {
-  const sql = read("postgres/migrations/049_hq.sql");
+  const sql = read("postgres/migrations/114_hq.sql");
   for (const table of [
     "settings",
     "departments",
@@ -311,7 +311,7 @@ test("the HQ migration is isolated, complete and append-only where required", ()
 });
 
 test("migration 050 adds the fifth director, company brain and compliance tables", () => {
-  const sql = read("postgres/migrations/050_hq_legal_company.sql");
+  const sql = read("postgres/migrations/115_hq_legal_company.sql");
   for (const table of [
     "decisions",
     "key_results",
