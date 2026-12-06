@@ -7,7 +7,10 @@
  *    the fix is to hold a 16px floor on touch-sized screens — never to disable
  *    zoom (no `maximum-scale`, no `user-scalable=no` anywhere in the app).
  *    Feature sheets set 11–15px controls in dozens of places, so the floor has
- *    to win the cascade here instead of drifting per screen.
+ *    to win the cascade here instead of drifting per screen. It matches on
+ *    `any-pointer: coarse` as well, because an iPad with a keyboard case — or a
+ *    Stage Manager window wider than 900px — reports `pointer: fine` while
+ *    still zooming on focus.
  * 2. `-webkit-text-size-adjust` stops iOS inflating text when a phone is turned
  *    to landscape, which otherwise breaks measured layouts.
  * 3. Nothing in this file hides overflow; genuine overflow is fixed at source.
@@ -18,7 +21,7 @@ html {
   text-size-adjust: 100%;
 }
 
-@media (max-width: 900px), (pointer: coarse) {
+@media (max-width: 900px), (pointer: coarse), (any-pointer: coarse) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="image"]):not([type="submit"]):not([type="button"]):not([type="reset"]),
   select,
   textarea,
@@ -42,17 +45,13 @@ html {
   }
 }
 
-/* A quick second tap on a control is the other way iOS magnifies a page: keep
-   the browser from reading it as the double-tap zoom gesture. */
-@media (pointer: coarse) {
-  a,
-  button,
-  [role="button"],
-  summary,
-  label,
-  input[type="checkbox"],
-  input[type="radio"],
-  select {
+/* The second way iOS magnifies a page is a quick double tap, which fires on any
+   twice-tapped surface — calendar cells, list rows and cards that are not
+   buttons included. Removing it at the root covers the whole app on every touch
+   screen. Only that gesture is affected: pinch-zoom, scrolling and browser
+   zoom keep working (nothing here sets maximum-scale or user-scalable). */
+@media (pointer: coarse), (any-pointer: coarse) {
+  html {
     touch-action: manipulation;
   }
 }
