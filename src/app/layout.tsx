@@ -27,6 +27,7 @@ import "./public-site.css";
 import "./legal.css";
 import "./branding.css";
 import { BrandingProvider } from "@/components/branding-provider";
+import { themedVersion } from "@/lib/branding/assets";
 import { getBrandingView } from "@/lib/branding/view";
 import { buildId } from "@/lib/build-version";
 
@@ -92,15 +93,33 @@ export const viewport: Viewport = {
 export async function generateMetadata(): Promise<Metadata> {
   const branding = await getBrandingView();
   if (!branding.slug) return BASE_METADATA;
+  // The tab icon and share card keep fixed paths, so the active theme version
+  // travels in the query string: editing a theme changes the metadata URL and
+  // stale browser-tab and social-preview caches fetch the new artwork.
+  const version = themedVersion(branding.version);
+  const tabIcon = `/icon.svg?${version}`;
+  const shareImage = `/brand/og-share.png?${version}`;
   return {
     ...BASE_METADATA,
     icons: {
       icon: [
         { url: branding.assets.favicon32, sizes: "32x32", type: "image/png" },
-        { url: "/icon.svg", type: "image/svg+xml" },
+        { url: tabIcon, type: "image/svg+xml" },
       ],
       apple: [{ url: branding.assets.apple180, sizes: "180x180", type: "image/png" }],
     },
+    openGraph: {
+      ...BASE_METADATA.openGraph,
+      images: [
+        {
+          url: shareImage,
+          width: 1200,
+          height: 630,
+          alt: "Zenvio — Good things, on the calendar.",
+        },
+      ],
+    },
+    twitter: { ...BASE_METADATA.twitter, images: [shareImage] },
   };
 }
 import "./mobile.css";

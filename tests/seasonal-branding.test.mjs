@@ -372,6 +372,17 @@ test("the tab icon and share card follow the active theme", async () => {
   const og = fs.readFileSync(path.resolve("src/app/brand/og-share.png/route.ts"), "utf8");
   assert.ok(og.includes("activeTheme"));
   assert.ok(og.includes("ogSharePng"));
+
+  // The theme version travels in the metadata URL so stale tab-icon and
+  // social-preview caches refetch when the theme (or its artwork) changes.
+  const version = assetLib.themedVersion(theme.version);
+  assert.equal(version, `v=${theme.version}-${assetLib.ASSET_REVISION}`);
+  assert.equal(brandAssets(theme).favicon32.split("?")[1], version, "one version token for every themed surface");
+  const layout = fs.readFileSync(path.resolve("src/app/layout.tsx"), "utf8");
+  assert.ok(layout.includes("themedVersion(branding.version)"), "metadata reads the active theme version");
+  assert.ok(layout.includes("const tabIcon = `/icon.svg?${version}`"), "the tab icon URL is versioned");
+  assert.ok(layout.includes("const shareImage = `/brand/og-share.png?${version}`"), "the share card URL is versioned");
+  assert.ok(/twitter:\s*\{\s*\.\.\.BASE_METADATA\.twitter,\s*images:\s*\[shareImage\]/.test(layout), "Twitter uses the versioned card");
 });
 
 test("every built-in theme keeps the share-card lockup aligned and unclipped", async () => {

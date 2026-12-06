@@ -30,6 +30,15 @@ export type BrandAssets = {
  */
 export const ASSET_REVISION = "4";
 
+/**
+ * Cache key for surfaces whose URL is fixed (the tab icon and share card).
+ * It carries the theme version, so the metadata URL changes and browser-tab
+ * and social-preview caches pick up the new artwork when a theme is edited.
+ */
+export function themedVersion(version: number): string {
+  return `v=${version}-${ASSET_REVISION}`;
+}
+
 export const ORIGINAL_ASSETS: BrandAssets = {
   wordmark: "/brand/zenvio-primary.svg",
   wordmarkReversed: "/brand/zenvio-reversed.svg",
@@ -62,7 +71,7 @@ export const SAFE_SLUG = /^[a-z][a-z0-9-]{1,40}$/;
 
 export function brandAssets(theme: SeasonalTheme | null): BrandAssets {
   if (!theme) return ORIGINAL_ASSETS;
-  const version = `v=${theme.version}-${ASSET_REVISION}`;
+  const version = themedVersion(theme.version);
   if (theme.kind === "builtin" && BUILTIN_ICON_SLUGS.has(theme.slug)) {
     const base = `/brand/seasonal/${theme.slug}`;
     return {
