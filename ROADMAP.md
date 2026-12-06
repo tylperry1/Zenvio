@@ -238,6 +238,52 @@ Main moved from `fc489fa` through PR #111 and a run of direct merges to 2026-11-
 - Signed-in 768/1440 customer and admin layouts were not viewed, and pricing at 1440 px was judged functional but not balanced (3+2 cards) with no follow-up visual acceptance.
 - The audit covers `31b394a`. Later commits in this window, including the product-mock contrast fix on 2026-11-25, and this documentation change itself were not audited.
 
+## November 25–December 6 release window: paid platform activation, Analytics Center and legal alignment
+
+Main moved from `3cdcf8c` to `7c1c6ed` in 28 commits between 2026-11-25 and 2026-12-06, and the merged head is live: Vercel production deployment `dpl_3ator3512pS3KZMspCPzvuibsATT` is READY/PROMOTED for `7c1c6ed` with the `gozenvio.com` alias. Two new surfaces shipped — a master-admin Analytics Center and a published legal and consent layer — and billing moved from "implemented in code" to "open in production". On 2026-12-06 `GET https://gozenvio.com/api/pricing` returned `previewOnly: false` with `enrollment.enabled: true` for Starter, Professional and Team, monthly and annual, at the canonical amounts (999/9588, 1999/19188, 3499/33588; extra seat 500/4800). Add-ons still return `available: false`.
+
+That open state is not one switch. `publicPricingSurface()` enables enrollment only when the `billing` settings row, `BILLING_VALIDATED=true`, the `launch_controls` checkout switch, live Stripe keys, the eight price mappings, full coverage of the 16-event webhook contract, a passing `stripe_sandbox_acceptance_passed` and a passing `billing_lifecycle_acceptance_passed` operation-log record (each within 30 days) all hold. All of them therefore exist in production; the acceptance records live in the production database, not in the repository.
+
+| Work | Status |
+| --- | --- |
+| Email verification and signup hardening (`a02ef55`, 2026-11-30): enforcement derived from `mailReady()` instead of a second env read, 24 h single-use token, `verify-resend`, signup fails closed with 503 when no sender is readable, chat launcher removed from auth and pricing pages, mobile banner and fixed-chrome clearance | Implemented and deployed. The release handoff records 655 tests, typecheck and build passing. No live signup has been exercised: the handoff could not determine whether a verified Resend sender exists (production env carried no `RESEND_API_KEY` or `AUTH_EMAIL_FROM`), so the first real signup is still the acceptance step |
+| Production release handoff and execution report ([ZENVIO_PRODUCTION_RELEASE_HANDOFF.md](ZENVIO_PRODUCTION_RELEASE_HANDOFF.md), [ZENVIO_FINAL_LAUNCH_EXECUTION_REPORT.md](ZENVIO_FINAL_LAUNCH_EXECUTION_REPORT.md), `3ad66fc`) | Documentation only. The handoff's "not pushed, not merged, not deployed" describes 2026-11-30 and is superseded by the promoted build above |
+| Stripe webhook event contract of 16 events (`src/lib/webhook-events.mjs`, `9db8bdb`) with coverage and missing-event detection | Implemented, and now satisfied in production: paid enrollment fails closed while the existing endpoint lacks a required event. The 2026-11-30 read-only audit found seven events missing, so the endpoint was updated afterwards; the dashboard change itself is not recorded in the repository |
+| Readiness from Stripe v2 event destinations and safe failure diagnostics (`9db8bdb`, `5017069`, `7228e96`) | Implemented: readiness matches the existing live endpoint by id, mode and production URL; admin diagnostics report the failing stage without returning credential values |
+| Admin-only test-mode billing lifecycle harness (`POST /api/admin/launch/billing-lifecycle`, `9db8bdb`, `c874d61`, `5dccd5e`): canonical Starter checkout, subscription sync, entitlements, Team seats, grace and recovery, cancellation, portal, invoices, reporting, tenant isolation, driven through signed webhook deliveries | Implemented; test-mode only. A passing run writes the `billing_lifecycle_acceptance_passed` record that the open enrollment gate requires. Not run from this workspace, and the harness deliberately refuses live-mode keys |
+| Feature-to-plan matrix and server enforcement (`src/lib/feature-matrix.mjs`, `requireFeature()`, `b71050f`): verified review requests, advanced client-portal link creation, growth tools and the AI assistant on Professional; Team workspace and roles | Enforced server-side, with retired plan ids (`individual`, `pro`, `team`, `teams`) resolving so historic subscriptions keep access. A bounded past-due grace window and past-due/unpaid/incomplete guidance with Update payment method are included (migration 111). Campaigns, advanced analytics, marketplace studio and authenticated API access remain ungated and are disclosed in `PENDING_PLAN_GATES` rather than claimed as enforced |
+| Master Admin activation checklist of 12 go-live items (`src/lib/activation-checklist.ts`), with Unknown never counted as a pass | Implemented; readable only inside an authenticated master-admin session, so its current completion is not recorded here |
+| Isolated CI fixtures so sign-up works without a mail provider (`src/lib/fixture-mode.ts`, `ZENVIO_ISOLATED_FIXTURES`) | Implemented behind a loopback-only guard that rejects production hostnames, remote databases and partial configuration (asserted in tests). The 2026-12-01 activation report records 680 tests, typecheck and build passing, plus every non-browser integration suite on a disposable Postgres; browser suites and Docker backup/restore stayed CI-only |
+| Interaction repair across admin and customer drawers (`f1dd7d0`, `7d86a81`): errors surface where the action runs, copy/share/export and retry report real outcomes, duplicate submissions blocked, unsaved edits preserved | Fixed with source regression checks plus an isolated Playwright suite. Browser suites were not run in this workspace |
+| Mobile fixed surfaces (`872f248`, `3c4502f`): one nav-height variable for install card, toasts, support and assistant panels, inbox rail and dialogs at 320–430 px | Fixed with a geometry browser suite; deployed, but not viewed on a device from here |
+| Coupon browser check isolated from live Stripe (`a4e3e98`) | Test-only hardening: the coupon mutation is intercepted so a local run cannot create a real coupon |
+| Analytics Center at `/admin/analytics` with tracked links (`ad8a2bd`, migration 108): ten views over traffic, acquisition, funnels, product, customers, revenue, live activity and system health, `/l/{slug}` redirects, allowlisted idempotent ingestion, daily rollups, 90-day retention function, audited CSV export | Implemented and deployed. [docs/ANALYTICS_CENTER.md](docs/ANALYTICS_CENTER.md) records 659 passing tests at the time; its “migration not applied, nothing deployed” status section predates the merge. Partial by design: server instrumentation covers registration and appointment creation only, so product and communications reports read zero; the retention purge has no schedule; no authenticated browser QA was run |
+| Legal documents, consent and acceptance (`7c1c6ed`, migration 109): `/legal` hub plus `/terms`, `/privacy`, `/cookies`, `/sms-terms`, `/dpa`, `/subprocessors`, one canonical versioned source, consent notice gating first-party analytics (GPC and DNT always win), policy acceptance required and recorded at signup, privacy-request intake with a master-admin queue | Implemented and deployed; all seven public routes returned 200 on 2026-12-06, and a missing `/l/{slug}` returns 404. The audit in [docs/legal/ZENVIO_LEGAL_COMPLIANCE_AUDIT.md](docs/legal/ZENVIO_LEGAL_COMPLIANCE_AUDIT.md) lists the residual gaps rather than closing them |
+| Plan-card copy and layout polish (`df264d2` through `3cdcf8c`) | Cosmetic and deployed; no acceptance claim |
+
+### Corrections to earlier records
+
+- The November 22–25 section records that paid enrollment was "closed by design and verified closed" and that migration 108 did not exist. Both were true for the 2026-11-24 audit and are no longer current: enrollment is open in production as of 2026-12-06, and migrations 108 (analytics), 109 (legal compliance) and 111 (billing payment recovery) now exist, closing the 108/109 gap that audit described.
+- The same section records the legacy v3 Stripe prices as still live at audit time and the archive as a later action. The 2026-11-30 read-only check found `zenvio_individual_v3`, `zenvio_team_v3` and `zenvio_team_extra_v3` and their products already inactive, so that item is closed without a code change.
+- Migration 110 remains the only recent migration that removes data (the retired `pricing` and `pricing_v3_launch_promotion` settings keys). Migrations 108, 109 and 111 are additive.
+
+### Other work merged in the same window
+
+| Area | Commits | Status |
+| --- | --- | --- |
+| October upgrade documentation reconciled with the single catalog | `46a823b` | Documentation only |
+| Release and QA browser checks updated for canonical pricing, the read-only catalog, billing tabs and the Commerce nav group; filtered suppliers link disambiguated | `4cf6c8b`, `ac57454`, `c138b2b`, `78e2f10`, `691ab9e` | Test and copy changes only; no product behaviour |
+
+### Open items at this head
+
+- Enrollment is open, but no completed sale, invoice or smoke test is recorded in the repository. The eight-step production smoke test in [ZENVIO_PAID_PLATFORM_ACTIVATION_REPORT.md](ZENVIO_PAID_PLATFORM_ACTIVATION_REPORT.md) still applies, and add-ons stay unavailable until `ADDON_BILLING_VALIDATED` is set.
+- Sandbox and lifecycle acceptance are evidenced only by production operation-log rows; there is no committed acceptance artifact.
+- A verified Resend sender is still unconfirmed from here, so public sign-up is the first thing to test after any sender change.
+- Production migration state (`private.schema_migrations` for 108, 109 and 111) could not be inspected; the build applies migrations, but application is unverified.
+- Analytics needs wider server instrumentation, a scheduled retention purge, consent-management UI and authenticated browser QA before its reports are meaningful.
+- Legal still needs a stated entity and address, governing law, an EU/UK representative, counsel review, one-click unsubscribe and a decision on link measurement before a consent choice; acceptance recording is best-effort after account creation.
+- No full-suite count is recorded for the merged head `7c1c6ed`: the reports carry 655 (2026-11-30) and 680 (2026-12-01) for their own commits.
+
 ## Commercial launch checklist
 
 | Work | Classification |
