@@ -56,8 +56,8 @@ All `Logo` usages render `BrandLogo`, which reads the provider: public header an
 ## 6. PWA and favicons
 
 - Manifest icons follow the active theme with versioned URLs and always list the original icon as a fallback.
-- Favicons and the apple touch icon follow the theme via `generateMetadata` (server-side, before JS).
-- Service worker cache bumped to `zenvio-static-v6`; caching rules unchanged (pages and API always from network). Brand imagery is network-first in the worker, so a theme switch cannot be masked by a stale image cache.
+- Favicons and the apple touch icon keep permanent URLs in the metadata (`/icon.svg`, `/brand/favicon-32.png`, `/brand/apple-touch-icon.png`) that are served by routes resolving the theme per request, so even a prerendered page advertises the current artwork instead of the build-time default.
+- The service worker cache name is derived from the manifest's theme version (`zenvio-static-<theme>-<version>-<revision>`), so a theme switch renames the cache and deletes the previous season's copies with no manual bump; pages and API always come from the network and brand imagery is network-first, so a theme switch cannot be masked by a stale image cache.
 - Every built-in asset URL carries `?v=<theme version>-<asset revision>` (`ASSET_REVISION` in `src/lib/branding/assets.ts`); the revision is bumped whenever the generated PNGs change, which invalidates browser and CDN copies. The manifest version string includes the same revision.
 - The install card uses the active themed 192 icon; installed-app icons still refresh on the platform's own schedule (iOS usually requires re-adding the app).
 - Custom themes're icons are rendered on demand (`/api/branding/asset/[slug]/…`) from the original bitmap plus the administrator's overlay, with long-lived immutable caching keyed by theme version.
@@ -151,7 +151,7 @@ All reads and writes go through `adminSession()`; mutations also require `sameOr
 - `scripts/seasonal-icons.mjs` now places one prop (Santa hat, pumpkin, hearts, party hat, star, blossom, leaves, sun) at a fixed 58% of the mark, anchored to its top-right corner. The props overlap the artwork and are composited into the icon, wordmark and full-bleed symbol. Margins are no longer used and the old accent sprites are no longer generated or referenced for built-in themes.
 - The seasonal symbol is full-bleed (mark = 100% of the 256px canvas), matching the original symbol's size; HQ now renders it at 26px.
 - The admin preview uses `assets.wordmark`/`symbol` (and their reversed variants), so preview and live site cannot disagree.
-- `ASSET_REVISION` (currently `4`) is appended to every built-in and custom asset URL and to the manifest version, busting stale browser/CDN copies; the service worker is `zenvio-static-v6` and serves `/brand/*` network-first.
+- `ASSET_REVISION` (currently `4`) is appended to every built-in and custom asset URL and to the manifest version, busting stale browser/CDN copies; the service worker's cache name carries that same version and it serves `/brand/*` network-first.
 - All other surfaces were already reading the single `BrandLogo` provider; no second theme system or navigation entry was added.
 
 ### QA evidence

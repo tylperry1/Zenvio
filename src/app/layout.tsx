@@ -86,23 +86,11 @@ export const viewport: Viewport = {
   themeColor: "#151B38",
 };
 
-// Favicons follow the active seasonal theme, with the original icons as the
-// permanent fallback. This is resolved on the server, so a themed favicon is in
-// the HTML before any client JavaScript runs.
-export async function generateMetadata(): Promise<Metadata> {
-  const branding = await getBrandingView();
-  if (!branding.slug) return BASE_METADATA;
-  return {
-    ...BASE_METADATA,
-    icons: {
-      icon: [
-        { url: branding.assets.favicon32, sizes: "32x32", type: "image/png" },
-        { url: "/icon.svg", type: "image/svg+xml" },
-      ],
-      apple: [{ url: branding.assets.apple180, sizes: "180x180", type: "image/png" }],
-    },
-  };
-}
+// The head links stay on permanent URLs. Those URLs are served by routes that
+// resolve the active seasonal theme per request (see the beforeFiles rewrites
+// in next.config.ts), so even a prerendered page advertises the current tab,
+// favicon and apple-touch artwork instead of the build-time default.
+export const metadata: Metadata = BASE_METADATA;
 import "./mobile.css";
 import {LaunchBanner} from "@/components/launch-banner";
 import { PublicThemeSync } from "@/components/public-theme-sync";

@@ -8,6 +8,8 @@ const config: NextConfig = {
   outputFileTracingIncludes: {
     "/api/smart-profiles/wallet/*": ["./public/brand/*.png", "./public/brand/seasonal/*.png"],
     "/api/branding/tab-icon": ["./public/brand/*.png", "./public/brand/seasonal/*.png"],
+    "/api/branding/favicon": ["./public/brand/*.png", "./public/brand/seasonal/*.png"],
+    "/api/branding/apple-touch-icon": ["./public/brand/*.png", "./public/brand/seasonal/*.png"],
     "/brand/og-share.png": ["./public/brand/*.png", "./public/brand/seasonal/*.png"],
   },
   // The tab icon resolves the active theme, so it is a route rather than a
@@ -15,7 +17,18 @@ const config: NextConfig = {
   // and cached links; a route folder named icon.svg is rejected as a metadata
   // icon by the build, so the route lives under /api and is rewritten here.
   async rewrites() {
-    return [{ source: "/icon.svg", destination: "/api/branding/tab-icon" }];
+    return {
+      // beforeFiles so the themed routes win over the committed files of the
+      // same name: the stable URLs in the head must follow the active theme on
+      // prerendered pages too, not just on dynamic ones.
+      beforeFiles: [
+        { source: "/icon.svg", destination: "/api/branding/tab-icon" },
+        { source: "/brand/favicon-32.png", destination: "/api/branding/favicon" },
+        { source: "/brand/apple-touch-icon.png", destination: "/api/branding/apple-touch-icon" },
+      ],
+      afterFiles: [],
+      fallback: [],
+    };
   },
   // Hard redirect (not RSC redirect()) so admin/loading.tsx cannot stream a
   // 200 on /admin/gelato before the destination settles — browser CI asserts this.

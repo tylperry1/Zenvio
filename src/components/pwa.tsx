@@ -29,16 +29,35 @@ export function ServiceWorkerRegister() {
     // A new worker calls skipWaiting() and claims open tabs; reload once so the
     // running page and the worker always come from the same deploy.
     const onControllerChange = () => {
+      void announceTheme(navigator.serviceWorker.controller);
       if (!hadController || reloading) return;
       reloading = true;
       window.location.reload();
     };
     navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
 
+    // The worker names its cache after the active seasonal theme, and only the
+    // manifest knows which theme this deployment resolves right now. Cache name,
+    // installed icons, push artwork and the previous season's cache all follow
+    // this version, so a theme switch needs no manual bump.
+    const announceTheme = async (worker: ServiceWorker | null | undefined) => {
+      if (disposed || !worker) return;
+      const manifest = await fetch("/manifest.webmanifest", { cache: "no-store" })
+        .then((response) => (response.ok ? response.json() : null))
+        .catch(() => null);
+      const icons: { src?: string; sizes?: string }[] = manifest?.icons ?? [];
+      const icon = icons.find((entry) => entry.sizes === "192x192")?.src;
+      const version = icon?.split("?v=")[1];
+      if (disposed || !version) return;
+      worker.postMessage({ type: "zenvio-theme", version: decodeURIComponent(version), icon });
+    };
+
     navigator.serviceWorker
       .register("/sw.js", { scope: "/", updateViaCache: "none" })
       .then((reg) => {
         registration = reg;
+        void announceTheme(reg.active);
+        reg.installing?.addEventListener("statechange", () => void announceTheme(reg.active));
         return reg.update();
       })
       .catch(() => {
@@ -87,6 +106,8 @@ export function ServiceWorkerRegister() {
       if (disposed || document.visibilityState === "hidden") return;
       checkWorker();
       void checkBuild();
+      // A theme can change while a tab stays open; re-report it on resume.
+      void announceTheme(navigator.serviceWorker.controller ?? registration?.active);
     }
 
     document.addEventListener("visibilitychange", onResume);
