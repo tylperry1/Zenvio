@@ -250,8 +250,11 @@ test("a shelf with published customer articles stays public despite a legacy aud
   assert.match(service, /OR EXISTS \(/);
   assert.match(service, /SELECT 1 FROM private\.support_kb_articles pub/);
   assert.match(service, /pub\.audience IN \('customer','both'\)/);
-  const sql = read("postgres/migrations/112_help_center.sql");
-  assert.match(sql, /on conflict \(slug\) do update set[\s\S]*?audience=excluded\.audience/);
+  // Applied migrations are checksum-pinned, so the data repair is its own file.
+  const repair = read("postgres/migrations/113_help_center_public_categories.sql");
+  assert.match(repair, /update private\.support_kb_categories/);
+  assert.match(repair, /set audience = 'customer'/);
+  assert.match(repair, /and audience <> 'customer'/);
 });
 
 test("customer-facing support data excludes internal notes and other customers", () => {
