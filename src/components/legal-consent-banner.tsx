@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   CONSENT_EVENT,
   analyticsAllowed,
@@ -19,6 +19,7 @@ import {
 export function LegalConsentBanner() {
   const [open, setOpen] = useState(false);
   const [gpc, setGpc] = useState(false);
+  const notice = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const choice = readAnalyticsChoice();
@@ -30,10 +31,27 @@ export function LegalConsentBanner() {
     return () => window.removeEventListener(CONSENT_EVENT, onChange);
   }, []);
 
+  // The notice is anchored to the bottom of the viewport, where the chat and
+  // assistant launchers and the phone navigation also live. Publish its height
+  // so those surfaces move above it instead of being covered (and unclickable).
+  useEffect(() => {
+    const node = notice.current;
+    if (!open || !node) return;
+    const root = document.documentElement;
+    const apply = () => root.style.setProperty("--legal-consent-height", `${Math.round(node.getBoundingClientRect().height)}px`);
+    apply();
+    const observer = new ResizeObserver(apply);
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--legal-consent-height");
+    };
+  }, [open]);
+
   if (!open) return null;
 
   return (
-    <aside className="legal-consent" role="dialog" aria-label="Analytics choices" aria-live="polite">
+    <aside ref={notice} className="legal-consent" role="dialog" aria-label="Analytics choices" aria-live="polite">
       <p>
         <b>Analytics on this site.</b> We use a first-party visitor identifier to measure page views, campaigns and link
         clicks. It is off until you allow it, and turning it on is optional.{" "}

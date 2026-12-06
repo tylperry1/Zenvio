@@ -72,14 +72,22 @@ export const metadata: Metadata = {
     images: ["/brand/og-share.png"],
   },
 };
-export const viewport: Viewport = { themeColor: "#151B38" };
+// Responsive viewport only: width and initial scale, no zoom restrictions.
+// Pinch-to-zoom and text resizing must keep working on every device.
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#151B38",
+};
 import "./legal.css";
+import "./mobile.css";
 import {LaunchBanner} from "@/components/launch-banner";
 import { PublicThemeSync } from "@/components/public-theme-sync";
 import { AnalyticsTracker } from "@/components/analytics-tracker";
 import { LegalConsentBanner } from "@/components/legal-consent-banner";
 import { ThemeBootScript } from "@/components/theme-boot";
 import { ThemeProvider } from "@/components/theme-control";
+import { VisualViewportVars } from "@/components/visual-viewport";
 import { themeSessionActive } from "@/lib/theme-session";
 export default async function RootLayout({
   children,
@@ -105,6 +113,7 @@ export default async function RootLayout({
       <body data-smart-cards={String(controls.features.smartCards)} data-growth={String(controls.features.growth)} data-assistant={String(controls.features.assistant)} suppressHydrationWarning>
         {/* Boot on every route so public pages honor stored/system theme on first paint. */}
         <ThemeBootScript />
+        <VisualViewportVars />
         {signedIn ? (
           <ThemeProvider>{body}</ThemeProvider>
         ) : (

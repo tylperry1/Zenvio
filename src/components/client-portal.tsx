@@ -469,6 +469,7 @@ function EstimateView({ estimate: e, onDecide }: { estimate: Estimate; onDecide:
           {e.status === "sent" ? "Awaiting your approval" : e.status === "approved" ? "Approved" : "Declined"}
         </Badge>
       </header>
+      <div className="ui-table-wrap">
       <table className="ui-table portal-lines">
         <thead>
           <tr>
@@ -489,6 +490,7 @@ function EstimateView({ estimate: e, onDecide }: { estimate: Estimate; onDecide:
           ))}
         </tbody>
       </table>
+      </div>
       <dl className="portal-totals">
         <div>
           <dt>Subtotal</dt>

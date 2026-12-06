@@ -1038,15 +1038,27 @@
 /* Top-bar trigger and compact panel */
 .sp-trigger { position: relative; }
 .sp-dot { position: absolute; top: -5px; right: -5px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #e5484d; color: #fff; font-size: 10px; font-weight: 700; line-height: 18px; text-align: center; border: 2px solid #fff; box-sizing: content-box; }
-.sp-panel { position: fixed; top: 64px; right: 16px; z-index: 75; display: flex; flex-direction: column; width: min(400px, calc(100vw - 24px)); max-height: calc(100vh - 88px); background: var(--surface-card); border: 1px solid var(--ds-line); border-radius: 16px; box-shadow: 0 24px 60px #151b3833, 0 4px 14px #151b381a; overflow: hidden; }
-.sp-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--ds-line-soft); }
-.sp-panel-head b { display: inline-flex; align-items: center; gap: 8px; font-size: var(--ds-text-md); }
-.sp-panel-head > span { display: inline-flex; align-items: center; gap: 6px; }
-.ds-root.ds-root .sp-panel-head button { display: grid; place-items: center; width: 30px; height: 30px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--text-secondary); }
-.sp-expand { font-size: var(--ds-text-xs); font-weight: 600; color: var(--action-primary); }
+.sp-panel { position: fixed; top: 64px; right: 16px; z-index: 75; display: flex; flex-direction: column; width: min(400px, calc(100vw - 24px)); max-height: calc(var(--app-vvh, 100vh) - 88px); background: var(--surface-card); border: 1px solid var(--ds-line); border-radius: 16px; box-shadow: 0 24px 60px #151b3833, 0 4px 14px #151b381a; overflow: hidden; }
+/* Chat/support panel header. The title takes the remaining width and truncates,
+   while the actions are icon-only squares that can never collide with it. */
+.sp-panel-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--ds-line-soft); }
+.sp-panel-title { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; font-size: var(--ds-text-md); }
+.sp-panel-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-panel-actions { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; margin-left: auto; }
+.ds-root.ds-root .sp-panel-head .sp-icon-btn { width: 36px; height: 36px; flex: 0 0 auto; }
+.ds-root.ds-root .sp-panel-head .sp-icon-btn:hover { background: var(--surface-hover); color: var(--text-primary); }
+.ds-root.ds-root .sp-panel-head .sp-icon-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* On a 320px phone three 44px controls leave too little room for one line, so
+   the title wraps rather than being reduced to an ellipsis. */
+@media (max-width: 360px) {
+  .sp-panel-title { align-items: flex-start; }
+  .sp-panel-title > span { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.25; }
+}
 .sp-panel-body { overflow-y: auto; padding: 14px; display: grid; gap: 12px; align-content: start; }
-.sp-panel-body .sp-thread { padding: 0; }
-.sp-panel-body .sp-messages { max-height: 46vh; }
+.sp-panel-body .sp-thread { padding: 0; display: flex; flex-direction: column; min-height: 0; }
+/* One scroll area per panel: the conversation scrolls, the composer stays put. */
+.sp-panel-body .sp-messages { max-height: none; overflow: visible; }
+.sp-panel-body .sp-composer { position: sticky; bottom: -14px; z-index: 1; margin-top: auto; padding-bottom: 14px; background: var(--surface-card); }
 .sp-panel .sp-back { display: grid !important; }
 .sp-start { width: 100%; }
 .sp-panel-links { display: grid; gap: 4px; border-top: 1px solid var(--ds-line-soft); padding-top: 10px; }
@@ -1096,7 +1108,10 @@
   .sp-admin { padding: var(--ds-4); }
   .sp-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sp-msg { max-width: 88%; }
-  .sp-panel { top: 56px; right: 12px; left: 12px; width: auto; max-height: calc(100dvh - 68px - var(--shell-bottom-nav, 0px)); }
+  .sp-panel { top: max(56px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); left: max(12px, env(safe-area-inset-left)); width: auto; max-height: calc(var(--app-vvh, 100dvh) - 68px - var(--shell-bottom-nav, 0px)); }
+  /* Phones get a full 44px touch target for each header control. */
+  .sp-panel-head { padding: 2px 2px 2px 14px; }
+  .ds-root.ds-root .sp-panel-head .sp-icon-btn { width: 44px; height: 44px; }
   .sp-page { padding-bottom: 72px; }
   .sp-admin.has-active .sp-kpis { display: none; }
 }
@@ -1130,7 +1145,7 @@
 .vc-launcher { position: fixed; right: 20px; bottom: 20px; z-index: 60; display: inline-flex; align-items: center; gap: 8px; height: 48px; padding: 0 18px; border: 0; border-radius: 999px; background: #151b38; color: #fff; font: 600 15px var(--font-family); box-shadow: 0 10px 30px #151b3840; cursor: pointer; transition: transform .15s; }
 .vc-launcher:hover { transform: translateY(-1px); background: #1f2752; }
 .vc-launcher:focus-visible { outline: 3px solid #a8b8ff; outline-offset: 3px; }
-.vc-panel { top: auto; bottom: 20px; right: 20px; max-height: min(680px, calc(100dvh - 40px)); }
+.vc-panel { top: auto; bottom: 20px; right: 20px; max-height: min(680px, calc(var(--app-vvh, 100dvh) - 40px)); }
 .vc-body { display: grid; gap: 12px; }
 .vc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .vc-grid.compact { grid-template-columns: 1fr; }
@@ -1157,7 +1172,9 @@
 @media (max-width: 640px) {
   .vc-grid { grid-template-columns: 1fr; }
   .vc-launcher { right: max(14px, env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); height: 46px; padding: 0 16px; }
-  .vc-panel { left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom)); top: auto; width: auto; max-height: calc(100dvh - 24px - env(safe-area-inset-bottom)); }
+  /* Lift the panel above the iOS keyboard (which does not resize the layout
+     viewport) and keep it inside the safe area on a notched iPhone. */
+  .vc-panel { left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); bottom: max(12px, calc(100dvh - var(--app-vv-top, 0px) - var(--app-vvh, 100dvh) + env(safe-area-inset-bottom))); top: auto; width: auto; max-height: calc(var(--app-vvh, 100dvh) - 24px - env(safe-area-inset-bottom)); }
   .vc-card { padding: 14px; }
 }
 

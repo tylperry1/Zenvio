@@ -770,10 +770,10 @@ export function SupportLauncher() {
       {open && (
         <div id="zenvio-support" className={`ds-root sp-panel ${expanded?"sp-panel-expanded":""}`} role="dialog" aria-label="Zenvio support">
           <header className="sp-panel-head">
-            <b>
-              <Icon name="message" size={16} /> Help & support
+            <b className="sp-panel-title">
+              <Icon name="message" size={16} /> <span>Help &amp; support</span>
             </b>
-            <span>
+            <div className="sp-panel-actions">
               <button
                 type="button"
                 className="sp-icon-btn"
@@ -787,14 +787,29 @@ export function SupportLauncher() {
                 <Icon name="refresh" size={15} />
                 {live === "live" && <i className="sp-live-dot" aria-hidden="true" />}
               </button>
-              <button type="button" aria-label={expanded?"Minimize support":"Expand support"} onClick={()=>setExpanded(v=>!v)}>{expanded?"Minimize":"Expand"}</button>
-              <Link href={active ? `/app/support?ticket=${active}` : "/app/support"} className="sp-expand" onClick={() => setOpen(false)}>
-                Open full page
+              <button
+                type="button"
+                className="sp-icon-btn"
+                aria-label={expanded ? "Minimize support" : "Expand support"}
+                title={expanded ? "Minimize support" : "Expand support"}
+                aria-pressed={expanded}
+                onClick={() => setExpanded((v) => !v)}
+              >
+                <Icon name={expanded ? "collapse" : "expand"} size={16} />
+              </button>
+              <Link
+                href={active ? `/app/support?ticket=${active}` : "/app/support"}
+                className="sp-icon-btn"
+                aria-label="Open support in full page"
+                title="Open support in full page"
+                onClick={() => setOpen(false)}
+              >
+                <Icon name="external" size={16} />
               </Link>
-              <button type="button" aria-label="Minimize chat" onClick={() => setOpen(false)}>
+              <button type="button" className="sp-icon-btn" aria-label="Minimize chat" title="Minimize chat" onClick={() => setOpen(false)}>
                 <Icon name="close" size={16} />
               </button>
-            </span>
+            </div>
           </header>
           <div className="sp-panel-body">
             {composing ? (
