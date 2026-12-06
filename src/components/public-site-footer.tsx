@@ -24,9 +24,12 @@ export async function PublicSiteFooter() {
           <Link href="/about">About</Link>
           <Link href="/contact">Contact</Link>
           <Link href="/sign-in">Sign in</Link>
+          <Link href="/legal">Legal</Link>
           <Link href="/privacy">Privacy</Link>
           <Link href="/terms">Terms</Link>
-          <Link href="/privacy#your-rights">Do not sell or share my info</Link>
+          <Link href="/cookies">Cookies</Link>
+          <Link href="/subprocessors">Subprocessors</Link>
+          <Link href="/privacy-choices">Privacy choices</Link>
         </nav>
         <span>© {new Date().getFullYear()} Zenvio</span>
       </div>

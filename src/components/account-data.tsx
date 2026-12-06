@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "./icons";
 import { Modal } from "./modal";
 
@@ -8,6 +8,14 @@ type Blocker = { id: string; message: string; href?: string };
 
 export function AccountData() {
   const [open, setOpen] = useState(false);
+  const [acceptances, setAcceptances] = useState<{ document: string; version: string; accepted_at: string }[]>([]);
+
+  useEffect(() => {
+    fetch("/api/account?legal=1", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : { acceptances: [] }))
+      .then((data) => setAcceptances(Array.isArray(data.acceptances) ? data.acceptances : []))
+      .catch(() => {});
+  }, []);
   const [blockers, setBlockers] = useState<Blocker[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -34,6 +42,48 @@ export function AccountData() {
       <a className="button secondary small" href="/api/account?export=json">
         <Icon name="download" size={15} /> Download my data
       </a>
+      <div className="account-legal">
+        <b>Legal and privacy</b>
+        <p>
+          The policies that apply to your account, with the version you accepted and when.
+          {acceptances.length > 0 && (
+            <small>
+              {acceptances.map((entry) => (
+                <span key={`${entry.document}-${entry.version}`}>
+                  {" "}
+                  {entry.document} v{entry.version} on {new Date(entry.accepted_at).toLocaleDateString()}
+                </span>
+              ))}
+            </small>
+          )}
+        </p>
+        <ul>
+          <li>
+            <Link href="/terms">Terms of Service</Link>
+          </li>
+          <li>
+            <Link href="/privacy">Privacy Policy</Link>
+          </li>
+          <li>
+            <Link href="/cookies">Cookie and Tracking Policy</Link>
+          </li>
+          <li>
+            <Link href="/sms-terms">SMS and Communications Terms</Link>
+          </li>
+          <li>
+            <Link href="/dpa">Data Processing Addendum</Link>
+          </li>
+          <li>
+            <Link href="/subprocessors">Subprocessors and Data Retention</Link>
+          </li>
+          <li>
+            <Link href="/privacy-choices">Privacy choices</Link>
+          </li>
+          <li>
+            <Link href="/privacy-request">Make a privacy request</Link>
+          </li>
+        </ul>
+      </div>
       <div className="account-danger">
         <div>
           <b>Delete account</b>

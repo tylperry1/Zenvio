@@ -74,6 +74,16 @@ export const adminNavGroups: AdminNavGroup[] = [
         hint: "user activity sessions signups plan distribution",
       },
       {
+        id: "privacy-requests",
+        icon: "shield",
+        label: "Privacy requests",
+        href: "/admin/privacy",
+        // Privacy rights requests are owner-only, like platform analytics.
+        permission: "team",
+        note: "Access, deletion and correction requests with their outcome",
+        hint: "privacy gdpr ccpa deletion access dsar rights request appeal",
+      },
+      {
         id: "early-access",
         icon: "clock",
         label: "Early access",

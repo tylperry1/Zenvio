@@ -120,7 +120,7 @@ Not executed (and not claimed): authenticated browser QA, mobile viewport checks
 - **Tenant isolation.** Analytics rows are never exposed to tenant surfaces; the console is platform-wide and owner-only.
 - **Retention and deletion.** Configurable window (default 90 days) enforced by `private.purge_analytics()`; account deletion cascades through the `business_id`/`user_id` foreign keys (`on delete set null` keeps aggregates, removes the link to the person).
 
-**Consent:** the tracker honours `Do Not Track` and a local opt-out (`localStorage.zenvio_analytics_optout = "1"`). Jurisdiction-specific consent banners are not implemented; see section 11.
+**Consent:** analytics is off until a visitor allows it. A consent notice records `zenvio_analytics_consent` (`granted`/`denied`), `/privacy-choices` changes the choice and clears the identifier, and `Do Not Track` / `Global Privacy Control` always suppress measurement. Declining does not affect sign-in, booking, portals, payments or messaging. See the Cookie and Tracking Policy at `/cookies`.
 
 ---
 
@@ -160,7 +160,7 @@ Not executed (and not claimed): authenticated browser QA, mobile viewport checks
 2. **Schedule retention**: run `node scripts/analytics-maintenance.mjs` daily (add to the existing cron configuration).
 3. **Consent review**: confirm whether a consent banner or region-specific opt-in is required before enabling visitor tracking publicly. The opt-out flag and DNT support are in place but not a substitute for legal review.
 4. **Country data**: country reporting depends on the hosting CDN sending `x-vercel-ip-country`; without it, geography stays empty.
-5. **Decide on the public tracking surface**: the tracker is mounted in the root layout for public pages. If marketing pages should not be tracked until consent is resolved, gate `<AnalyticsTracker />`.
+5. **Review the consent model with counsel**: the tracker is consent-gated and honours GPC/DNT, but the `/l/{slug}` redirect can still record a first-visit click before a choice exists (see the Cookie and Tracking Policy).
 
 ## 12. Remaining launch blockers
 

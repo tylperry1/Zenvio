@@ -1,22 +1,29 @@
 "use client";
 
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import {
+  CONSENT_EVENT,
+  VISITOR_COOKIE,
+  VISITOR_STORAGE_KEY,
+  analyticsAllowed,
+  readCookie,
+  writeCookie,
+} from "@/lib/consent";
 
 /**
  * First-party page tracking.
  *
+ * - Runs only after an explicit analytics consent; no cookie, no event and no
+ *   identifier is created before that. GPC and DNT always override consent.
  * - Cookie/local identifier only; no fingerprinting, IP capture or cross-site
  *   signal. The same id is set by /l/{slug} so link clicks can be attributed.
- * - Honours Do Not Track and a local opt-out (`zenvio_analytics_optout=1`).
  * - Never blocks navigation: beacons are fire-and-forget and the API always
  *   answers 204.
  * - Skips authenticated consoles and private flows.
  */
 
 const SKIP = [/^\/admin(\/|$)/, /^\/app(\/|$)/, /^\/api(\/|$)/, /^\/sign-in/, /^\/reset-password/, /^\/maintenance/, /^\/l\//];
-const VISITOR_COOKIE = "zv_vid";
-const OPTOUT_KEY = "zenvio_analytics_optout";
 
 function randomId() {
   const bytes = new Uint8Array(18);
@@ -24,24 +31,13 @@ function randomId() {
   return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 }
 
-function readCookie(name: string) {
-  const match = document.cookie.split("; ").find((part) => part.startsWith(`${name}=`));
-  return match ? decodeURIComponent(match.slice(name.length + 1)) : "";
-}
-
-function writeCookie(name: string, value: string) {
-  document.cookie = `${name}=${encodeURIComponent(value)}; path=/; max-age=31536000; samesite=lax${
-    location.protocol === "https:" ? "; secure" : ""
-  }`;
-}
-
 function visitorId() {
   const fromCookie = readCookie(VISITOR_COOKIE);
   if (/^[A-Za-z0-9_-]{8,64}$/.test(fromCookie)) return fromCookie;
-  const stored = localStorage.getItem("zv_visitor");
+  const stored = localStorage.getItem(VISITOR_STORAGE_KEY);
   const id = stored && /^[A-Za-z0-9_-]{8,64}$/.test(stored) ? stored : randomId();
-  localStorage.setItem("zv_visitor", id);
-  writeCookie(VISITOR_COOKIE, id);
+  localStorage.setItem(VISITOR_STORAGE_KEY, id);
+  writeCookie(VISITOR_COOKIE, id, 31536000);
   return id;
 }
 
@@ -51,15 +47,6 @@ function sessionId() {
   const id = randomId();
   sessionStorage.setItem("zv_session", id);
   return id;
-}
-
-function optedOut() {
-  if (navigator.doNotTrack === "1" || (window as unknown as { doNotTrack?: string }).doNotTrack === "1") return true;
-  try {
-    return localStorage.getItem(OPTOUT_KEY) === "1";
-  } catch {
-    return true;
-  }
 }
 
 type Event = {
@@ -78,12 +65,10 @@ type Event = {
 
 function send(events: Event[]) {
   try {
-    const payload = JSON.stringify({ events });
-    // keepalive lets the request finish during navigation/unload.
     fetch("/api/analytics/collect", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: payload,
+      body: JSON.stringify({ events }),
       keepalive: true,
       credentials: "same-origin",
     }).catch(() => {});
@@ -95,9 +80,21 @@ function send(events: Event[]) {
 function Tracker() {
   const pathname = usePathname();
   const params = useSearchParams();
+  const [allowed, setAllowed] = useState(false);
 
   useEffect(() => {
-    if (!pathname || SKIP.some((pattern) => pattern.test(pathname)) || optedOut()) return;
+    const check = () => setAllowed(analyticsAllowed());
+    check();
+    window.addEventListener(CONSENT_EVENT, check);
+    window.addEventListener("storage", check);
+    return () => {
+      window.removeEventListener(CONSENT_EVENT, check);
+      window.removeEventListener("storage", check);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!allowed || !pathname || SKIP.some((pattern) => pattern.test(pathname))) return;
     const visitor = visitorId();
     const session = sessionId();
     const now = new Date().toISOString();
@@ -127,10 +124,10 @@ function Tracker() {
       });
     }
     send(events);
-  }, [pathname, params]);
+  }, [allowed, pathname, params]);
 
   useEffect(() => {
-    if (optedOut()) return;
+    if (!allowed) return;
     const onClick = (event: MouseEvent) => {
       const anchor = (event.target as HTMLElement | null)?.closest("a");
       if (!anchor) return;
@@ -151,7 +148,7 @@ function Tracker() {
     };
     document.addEventListener("click", onClick, { capture: true });
     return () => document.removeEventListener("click", onClick, { capture: true });
-  }, []);
+  }, [allowed]);
 
   return null;
 }

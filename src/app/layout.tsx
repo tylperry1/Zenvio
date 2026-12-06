@@ -73,9 +73,11 @@ export const metadata: Metadata = {
   },
 };
 export const viewport: Viewport = { themeColor: "#151B38" };
+import "./legal.css";
 import {LaunchBanner} from "@/components/launch-banner";
 import { PublicThemeSync } from "@/components/public-theme-sync";
 import { AnalyticsTracker } from "@/components/analytics-tracker";
+import { LegalConsentBanner } from "@/components/legal-consent-banner";
 import { ThemeBootScript } from "@/components/theme-boot";
 import { ThemeProvider } from "@/components/theme-control";
 import { themeSessionActive } from "@/lib/theme-session";
@@ -94,6 +96,7 @@ export default async function RootLayout({
       {children}
       <ServiceWorkerRegister />
       <AnalyticsTracker />
+      <LegalConsentBanner />
       <PublicChat signedIn={signedIn} />
     </>
   );
