@@ -139,4 +139,6 @@ All reads and writes go through `adminSession()`; mutations also require `sameOr
 
 ## 14. Deployment status
 
-Not deployed. Migration 111 has not been run anywhere. No production configuration, Stripe state, customer data or legal document changed. The workspace holds the implementation for review; `git status` has the full set of new and modified files.
+Deployed to production on December 6, 2026 (`main`, Vercel deployment `dpl_F9dcj8ejAw85GPiVn2xsUCsVA7Ax`, promoted to gozenvio.com). The production build log shows `Applied 110_compliance_branding.sql` and `Applied 111_seasonal_branding_system.sql`, so both migrations are live and recorded in `private.schema_migrations`.
+
+Live checks after promotion: `/`, `/accessibility`, `/legal`, `/cookies`, `/privacy`, `/sms-terms`, `/dpa` and `/manifest.webmanifest` return 200; the document carries `data-brand="default"` and the provider logo markup; the manifest serves the default icon set; the admin API returns 401 to anonymous callers. A signed-out admin page exposed a pre-existing `ThemeControl requires ThemeProvider` error while no session existed; the control now degrades to an inert state so the sign-in redirect is not turned into a 500. No Stripe product, price, webhook, billing flag, customer record or legal document was modified by this deployment.
