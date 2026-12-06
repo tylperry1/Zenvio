@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
       await db.query("SELECT private.effective_plan($1) plan", [owner])
     ).rows[0]?.plan;
     const analytics = featureAllowed(resolvedPlan, "analytics");
-    const [profiles, cards, views, booking, engagement, wallet, attribution, nfcTags, bookingConversions] =
+    const [profiles, cards, views, booking, engagement, wallet, attribution, nfcTags, bookingConversions, business] =
       await Promise.all([
         db.query("SELECT * FROM private.smart_profiles WHERE user_id=$1 ORDER BY created_at", [owner]),
         db.query(
@@ -96,6 +96,17 @@ export async function GET(request: NextRequest) {
             GROUP BY 1`,
           [owner, days],
         ).catch(() => ({ rows: [] as unknown[] })),
+        // The Business Profile is the canonical identity. Digital profiles use
+        // this only to offer a reviewed copy — nothing is written automatically.
+        db.query(
+          `SELECT p.name,p.company,p.headline,p.bio,p.phone,p.slug,p.website,p.location,
+                  (SELECT a.formatted FROM private.addresses a
+                    WHERE a.workspace_id=p.id AND a.address_type='business'
+                    ORDER BY a.updated_at DESC LIMIT 1) AS business_address,
+                  (SELECT u.email FROM public."user" u WHERE u.id=p.id) AS email
+             FROM public.profiles p WHERE p.id=$1`,
+          [owner],
+        ).catch(() => ({ rows: [] as unknown[] })),
       ]);
     const connected = profiles.rows.map((p: { id: string }) => ({
       profileId: p.id,
@@ -108,6 +119,35 @@ export async function GET(request: NextRequest) {
         return card?.profile_id === p.id;
       }).length,
     }));
+    // Canonical business identity offered for review in the Digital Identity
+    // editor. It is copied only when the owner asks, and never saved or
+    // published automatically — conflicting values are left for the owner.
+    const source = business.rows[0] as
+      | {
+          name?: string;
+          company?: string;
+          headline?: string;
+          bio?: string;
+          phone?: string;
+          website?: string;
+          location?: string;
+          business_address?: string;
+          email?: string;
+        }
+      | undefined;
+    const businessSource = source
+      ? {
+          name: source.company || source.name || "",
+          company: source.company || "",
+          headline: source.headline || "",
+          bio: source.bio || "",
+          phone: source.phone || "",
+          email: source.email || "",
+          website: source.website || "",
+          address: source.business_address || source.location || "",
+          bookingSlug: booking.rows[0]?.slug || null,
+        }
+      : null;
     return Response.json(
       {
         wallet,
@@ -122,6 +162,7 @@ export async function GET(request: NextRequest) {
         bookingSlug: booking.rows[0]?.slug || null,
         limits: { profiles: MAX_PROFILES, cards: MAX_CARDS, nfcTags: DIGITAL_IDENTITY_LIMITS.nfcTags },
         canonicalPathPrefix: "/p/",
+        business: businessSource,
       },
       { headers: { "Cache-Control": "no-store" } },
     );

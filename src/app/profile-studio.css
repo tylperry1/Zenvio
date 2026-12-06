@@ -16,7 +16,7 @@
 .ps-theme>span{display:flex;flex-direction:column;gap:4px;height:54px;background:linear-gradient(135deg,#365cff,#a7baff);border-radius:6px;padding:31px 5px 5px;margin-bottom:8px}
 .ps-theme i{height:3px;background:#ffffff99;border-radius:2px}.ps-theme i:last-child{width:65%}.ps-theme[data-theme=dark]>span{background:linear-gradient(135deg,#11182c,#48516a)}.ps-theme[data-theme=minimal]>span{background:linear-gradient(135deg,#e2e5ef,#fff)}.ps-theme[data-theme=bold]>span{background:linear-gradient(135deg,#365cff,#f59e0b)}.ps-theme[data-theme=elegant]>span{background:linear-gradient(135deg,#b2a89d,#51473f)}.ps-theme[data-theme=executive]>span{background:linear-gradient(135deg,#1d4ed8,#0f172a)}.ps-theme[data-theme=creative]>span{background:linear-gradient(135deg,#7c3aed,#f472b6)}.ps-theme[data-theme=business]>span{background:linear-gradient(135deg,#0f766e,#134e4a)}
 .ps-theme[aria-pressed=true]{border-color:var(--brand-cobalt);box-shadow:0 0 0 2px #365cff12}.ps-theme>svg{position:absolute;right:-3px;top:-3px;color:#fff;background:var(--brand-cobalt);border-radius:50%;padding:2px;width:19px;height:19px}
-.ps-colors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.ps-colors label{text-transform:capitalize;font-size:11px}.ps-colors label>span{display:flex;gap:6px;align-items:center;border:1px solid var(--border);border-radius:8px;padding:6px;margin-top:5px;background:var(--surface-inset)}.ps-colors input{width:25px;height:25px;padding:0;border:0;margin:0;border-radius:6px;background:none}.ps-colors code{font-size:10px;letter-spacing:-.02em}
+.ps-subhead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 9px}.ps-subhead h3{margin:0}.ps-reset{border:1px solid var(--border);background:var(--surface-card);color:var(--text-secondary);border-radius:7px;font-size:11px;font-weight:600;padding:5px 9px;cursor:pointer}.ps-reset:hover{color:var(--text-primary);border-color:var(--border-strong)}.ps-colors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .ps-type{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
 .ps-field{display:grid;gap:7px;margin:0 0 15px;font-size:12px;font-weight:600;color:var(--text-primary)}
 body .ps-field :is(input,textarea,select){margin:0;width:100%;min-width:0;min-height:39px;padding:9px 10px;border:1px solid var(--border-strong);border-radius:8px;font-size:12px;background:var(--surface-inset);color:var(--text-primary)}
@@ -300,8 +300,30 @@ body .ps-field :is(input,textarea,select){margin:0;width:100%;min-width:0;min-he
 
 @media(min-width:1600px){.ps-workbench{grid-template-columns:minmax(360px,490px) minmax(0,1fr)}}
 @media(max-width:1100px){.ps-workbench{grid-template-columns:minmax(270px,340px) minmax(0,1fr)}.ps-type{grid-template-columns:1fr}.ps-colors{gap:8px}.ps-themes{grid-template-columns:repeat(3,minmax(0,1fr))}.ps-actions{gap:6px}.ps-preview>header{display:grid}.ps-devices{width:100%}}
-@media(max-width:760px){.ps-workbench{display:block}.ps-mobile-modes{display:flex;border:1px solid var(--border);background:var(--surface-card);border-radius:10px;padding:4px;margin-bottom:16px}.ps-workbench[data-mode=edit] .ps-preview{display:none}.ps-workbench[data-mode=preview] .ps-inspector{display:none}.ps-heading h2{font-size:24px}.ps-heading{gap:15px}.ps-actions{width:100%}.ps-actions .ui-btn{flex:1;font-size:11px;padding:9px}.ps-state{width:100%}.ps-type{grid-template-columns:repeat(3,minmax(0,1fr))}.ps-themes{grid-template-columns:repeat(5,minmax(0,1fr))}.ps-colors{grid-template-columns:repeat(2,minmax(0,1fr))}.ps-controls{padding:18px}.ps-device-stage{padding:22px 12px;max-height:none;min-height:500px}.ps-devices button{font-size:11px;padding:8px}.ps-order-button{min-width:32px;height:34px}.ps-device-desktop .ps-device-screen{min-width:0}.ps-heading .ui-btn{min-height:42px}}
+@media(max-width:760px){.ps-workbench{display:block}.ps-mobile-modes{display:flex;border:1px solid var(--border);background:var(--surface-card);border-radius:10px;padding:4px;margin-bottom:16px}.ps-workbench[data-mode=edit] .ps-preview{display:none}.ps-workbench[data-mode=preview] .ps-inspector{display:none}.ps-heading h2{font-size:24px}.ps-heading{gap:15px}.ps-actions{width:100%}.ps-actions .ui-btn{flex:1;font-size:11px;padding:9px}.ps-state{width:100%}.ps-type{grid-template-columns:repeat(2,minmax(0,1fr))}.ps-themes{grid-template-columns:repeat(4,minmax(0,1fr))}.ps-colors{grid-template-columns:repeat(2,minmax(0,1fr))}.ps-controls{padding:18px}.ps-device-stage{padding:22px 12px;max-height:none;min-height:500px}.ps-devices button{font-size:11px;padding:8px}.ps-order-button{min-width:32px;height:34px}.ps-device-desktop .ps-device-screen{min-width:0}.ps-heading .ui-btn{min-height:42px}}
 @media(prefers-reduced-motion:reduce){.ps-device-screen{transition:none}}
 /* The preview uses the chosen viewport width, then scales its presentation to fit.
    Container queries therefore represent desktop/tablet/mobile instead of the inspector width. */
 .ps-device-stage .ps-device-screen{width:var(--ps-preview-width);max-width:none;zoom:var(--ps-scale)}
+
+/* ── Studio control integrity ───────────────────────────────────────────────
+   platform.css still ships a legacy ".platform-page button" default (blue CTA,
+   44px min height). It outranks the studio's own button rules and turned theme
+   presets, editor tabs, device switches and the color reset into solid blue
+   buttons. Scope the studio's controls so its intended design wins. */
+.profile-studio .ps-themes button { background: var(--surface-card); color: var(--text-primary); border: 1px solid var(--border); padding: 6px; min-height: 97px; font-size: 10px; }
+.profile-studio .ps-themes button[aria-pressed=true] { border-color: var(--brand-cobalt); }
+.profile-studio .ps-tabs button,
+.profile-studio .ps-mobile-modes button,
+.profile-studio .ps-devices button { background: transparent; color: var(--text-secondary); border: 1px solid transparent; padding: 9px 13px; min-height: 0; font-size: 12px; }
+.profile-studio .ps-tabs button[aria-pressed=true],
+.profile-studio .ps-mobile-modes button[aria-pressed=true],
+.profile-studio .ps-devices button[aria-pressed=true] { background: linear-gradient(135deg,var(--brand-cobalt),#174aff); color: var(--text-on-accent); }
+.profile-studio .ps-layout { background: var(--surface-card); color: var(--text-primary); border: 1px solid var(--border); border-radius: 9px; padding: 10px 5px; min-height: 0; font-size: 10px; }
+.profile-studio .ps-layout[aria-pressed=true] { border-color: var(--brand-cobalt); background: var(--surface-selected); color: var(--brand-cobalt); }
+.profile-studio .ps-order-button { background: var(--accent-soft); color: var(--link); border: 1px solid var(--border); border-radius: 5px; width: 26px; height: 29px; min-height: 0; padding: 0; }
+.profile-studio .ps-subhead .ps-reset { background: var(--surface-card); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 7px; padding: 5px 9px; min-height: 0; font-size: 11px; font-weight: 600; }
+.profile-studio .ps-subhead .ps-reset:hover { color: var(--text-primary); border-color: var(--border-strong); }
+
+/* Very narrow screens: one color per row so the hex value is never clipped. */
+@media (max-width: 344px) { .ps-colors { grid-template-columns: minmax(0, 1fr); } }

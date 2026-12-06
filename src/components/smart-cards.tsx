@@ -33,7 +33,7 @@ type Profile = {
   visibility?: string;
 };
 type Card = { destination_kind: string; destination_url: string; id: string; profile_id: string | null; token: string; label: string; kind: string; status: string; encoding_confirmed_at: string | null; legacy_registration: boolean; created_at: string };
-type Data = { wallet: { apple: boolean; google: boolean }; profiles: Profile[]; cards: Card[]; views: { profile_id: string; channel: string; views: number }[]; engagement: { profile_id: string; action: string; total: number }[]; bookingSlug: string | null; limits: { profiles: number; cards: number; nfcTags?: number }; bookingConversions?: { source: string; bookings: number }[]; connected?: { profileId: string; cards: number; nfcTags: number }[] };
+type Data = { wallet: { apple: boolean; google: boolean }; profiles: Profile[]; cards: Card[]; views: { profile_id: string; channel: string; views: number }[]; engagement: { profile_id: string; action: string; total: number }[]; bookingSlug: string | null; limits: { profiles: number; cards: number; nfcTags?: number }; bookingConversions?: { source: string; bookings: number }[]; connected?: { profileId: string; cards: number; nfcTags: number }[]; business?: { name: string; company: string; headline: string; bio: string; phone: string; email: string; website: string; address: string; bookingSlug: string | null } | null };
 
 const kinds = [
   ["card", "NFC business card"],
@@ -291,6 +291,35 @@ export function SmartCards({ initialTab = "profile", hub = false }: { initialTab
             </Panel>
             <div className="sc-grid">
               <Panel title={draft.id ? "Edit profile" : "Create your smart profile"} description="Only the details you choose to show appear publicly.">
+                {data.business && (
+                  <div className="sc-prefill">
+                    <p>
+                      Your Business Profile is the source of truth for your business name, description, contact details and address. Copy them here, then review and save. Nothing is published until you save.
+                    </p>
+                    <button
+                      type="button"
+                      className="ds-btn sm"
+                      disabled={busy}
+                      onClick={() => {
+                        const b = data.business!;
+                        // Never blank a field the owner already filled in.
+                        setDraft({
+                          ...draft,
+                          display_name: draft.display_name || b.name || b.company,
+                          company: draft.company || b.company || b.name,
+                          bio: draft.bio || b.bio || b.headline,
+                          phone: draft.phone || b.phone,
+                          email: draft.email || b.email,
+                          website: draft.website || b.website,
+                          address: draft.address || b.address,
+                        });
+                        setNotice("Business details copied into this profile. Review them, then save to publish.");
+                      }}
+                    >
+                      <Icon name="grid" size={14} /> Use my business details
+                    </button>
+                  </div>
+                )}
                 <form
                   className="sc-form"
                   onSubmit={(e) => {

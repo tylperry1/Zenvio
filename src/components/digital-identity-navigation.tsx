@@ -1,6 +1,6 @@
 "use client";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { SectionTabs } from "./section-tabs";
 
 /** Digital Identity Management Center — one place for profiles, cards, NFC, QR, contacts, analytics. */
 const links = [
@@ -15,24 +15,18 @@ const links = [
 
 export function DigitalIdentityNavigation() {
   const path = usePathname();
+  const activeHref =
+    links.find(([, href]) =>
+      href === "/app/identity"
+        ? path === "/app/identity" || path === "/app/identity/"
+        : path === href || path.startsWith(`${href}/`),
+    )?.[1] ?? "/app/identity";
   return (
-    <nav className="growth-navigation di-navigation" aria-label="Digital Identity sections">
-      <Link className="growth-brand" href="/app/identity">
-        Digital Identity
-      </Link>
-      <div className="growth-navigation-links">
-        {links.map(([name, href]) => {
-          const active =
-            href === "/app/identity"
-              ? path === "/app/identity" || path === "/app/identity/"
-              : path === href || path.startsWith(`${href}/`);
-          return (
-            <Link key={name} href={href} aria-current={active ? "page" : undefined}>
-              {name}
-            </Link>
-          );
-        })}
-      </div>
-    </nav>
+    <SectionTabs
+      className="di-navigation"
+      label="Digital Identity sections"
+      current={activeHref}
+      items={links.map(([label, href]) => ({ id: href, label, href }))}
+    />
   );
 }

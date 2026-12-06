@@ -1232,3 +1232,34 @@
 @media (max-width: 520px) {
   .cc-kpis { grid-template-columns: 1fr; }
 }
+
+/* Section tabs — one internal navigation strip shared by Business Profile,
+   Growth and Digital Identity (components/section-tabs.tsx). Desktop keeps a
+   single rule with the active tab underlined; narrow screens scroll one row
+   instead of stacking the labels into a block. */
+.ds-section-tabs { margin: 0 0 22px; border-bottom: 1px solid var(--ds-line); }
+.ds-section-tabs > ul { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.ds-section-tabs a {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 9px 12px;
+  border-radius: 9px 9px 0 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.ds-section-tabs a:hover { color: var(--text-primary); background: var(--surface-hover); }
+.ds-section-tabs a[aria-current="page"] {
+  color: var(--action-primary);
+  background: var(--surface-selected);
+  box-shadow: inset 0 -2px 0 var(--action-primary);
+}
+@media (max-width: 760px) {
+  .ds-section-tabs { margin-bottom: 18px; }
+  .ds-section-tabs > ul { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+  .ds-section-tabs a { min-height: 44px; padding: 11px 13px; }
+}
