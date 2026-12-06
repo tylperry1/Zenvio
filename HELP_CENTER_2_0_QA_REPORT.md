@@ -154,7 +154,7 @@ Legend: **Automated** = covered by `tests/help-center.test.mjs` and the reposito
 Repository checks actually run:
 
 - `npx tsc --noEmit` → exit 0.
-- `npm test` → **760 tests, 760 pass, 0 fail** (includes the new 20-test Help Center suite and the pre-existing pricing, navigation, support and CSS-namespace contracts).
+- `npm test` → **804 tests, 804 pass, 0 fail** on the final tree after merging the upstream `main` work (includes the new 20-test Help Center suite and the pre-existing pricing, navigation, support, compliance and branding contracts).
 - `npm run build` → exit 0 (Next.js 15.5.28 production build).
 - `npx next start` on port 3001 → `/help`, `/help/search?q=refund`, `/help/[category]/[slug]`, `/help/request`, `/support` all 200; `/api/help/search` returns expected JSON; `/robots.txt`, `/sitemap.xml`, `/support` headers verified.
 
