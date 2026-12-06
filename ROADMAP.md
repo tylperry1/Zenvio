@@ -8,7 +8,7 @@ Read docs/ROADMAP.md and docs/qa/ZENVIO_2_0_FULL_QA_AUDIT.md for historical feat
 |---|---|---|
 | Auth, booking, tenant boundaries | Verified complete in isolated baseline CI | Final revision and real-provider acceptance required |
 | Google/Microsoft calendars | Implemented but unverified live | OAuth/refresh acceptance; external editing incomplete |
-| Stripe Billing/Connect | Blocked by external configuration | Approved catalog and test-mode lifecycle acceptance |
+| Stripe Billing/Connect | Billing open in production; Connect implemented but unverified live | Billing: production smoke test after opening and add-on acceptance. Connect: platform/test-mode review, webhook setup and host capability checks before `APPOINTMENT_PAYMENTS_ENABLED` |
 | Email queue/webhooks/inbound | Implemented but unverified live | Verified inbound domain, separate secret, sender and reply acceptance |
 | SMS / Telnyx | Implemented but unverified live | Approved sender/campaign, delivery/consent acceptance; automatic reminders implemented behind a separate flag |
 | AI / Gemini / Workers AI | Implemented but unverified live | Model/tool/privacy approval and budget acceptance |
@@ -158,9 +158,9 @@ Gelato is the first supplier connected under the marketplace upgrade. It extends
 AI-assisted design, team purchasing, multi-brand management, advanced supplier routing, promotional bundles, NFC smart business card manufacturing, digital business profiles beyond the existing smart profiles, and enterprise purchasing workflows: not started.
 
 
-## Approved pricing revision: 2026-11-v3
+## Approved pricing revision: 2026-11-v3 (superseded)
 
-Current new-subscription model: Individual $29.99, Teams $49.99/3 seats, extras $9.99 monthly. Fixed Teams pools replace per-seat allowance growth only for verified new-version subscriptions. Historical sections describe earlier releases; PRICING_IMPLEMENTATION.md is the current pricing checklist and explicitly lists unfinished meters, add-on activation and financial acceptance gates. Full commercial activation is not complete.
+Approved in November 2026 and retired when the surfaces were consolidated onto one catalog between 2026-11-22 and 2026-11-25: Individual $29.99, Teams $49.99 with 3 seats, extras $9.99 monthly. Those amounts are history, not the current offer. The single catalog in `src/lib/pricing-catalog.mjs` now sets Starter $9.99/$95.88, Professional $19.99/$191.88, Team $34.99/$335.88 with 3 included seats and an additional seat at $5.00/$48.00, monthly and annual respectively, and paid enrollment is open in production (see the November 25–December 6 window below). Current gates, unfinished meters and add-on acceptance are recorded in [docs/PRICING_AND_BILLING.md](docs/PRICING_AND_BILLING.md) and [docs/BILLING_LAUNCH_CHECKLIST.md](docs/BILLING_LAUNCH_CHECKLIST.md); `PRICING_IMPLEMENTATION.md` was removed in that consolidation.
 
 ## Customer service center (extends native support, migration 067)
 
