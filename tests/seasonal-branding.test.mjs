@@ -301,9 +301,11 @@ test("manifest stays dynamic, themed and fallback-safe", () => {
   assert.ok(manifest.includes("original.icon512"), "original icon kept as a fallback");
   assert.ok(manifest.includes("ASSET_REVISION"), "icon URLs bump with the artwork revision");
   const layout = fs.readFileSync(path.resolve("src/app/layout.tsx"), "utf8");
-  assert.ok(layout.includes("generateMetadata"), "favicons resolve on the server");
   assert.ok(layout.includes("BrandingProvider"));
-  assert.ok(/zenvio-static-v\d+/.test(fs.readFileSync(path.resolve("public/sw.js"), "utf8")));
+  // The head links are permanent URLs served by themed routes, so prerendered
+  // pages are not stuck with build-time artwork.
+  assert.ok(layout.includes('url: "/brand/apple-touch-icon.png"'));
+  assert.ok(fs.readFileSync(path.resolve("public/sw.js"), "utf8").includes('CACHE_PREFIX = "zenvio-static"'));
 });
 
 test("the logo everywhere reads the branding provider", () => {
