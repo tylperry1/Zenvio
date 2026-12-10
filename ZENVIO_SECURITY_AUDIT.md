@@ -1,305 +1,404 @@
-# Zenvio 2.0 — Full Security Audit
+# Zenvio 2.0 — Independent Security Audit
 
-**Date:** 3 December 2026
-**Scope:** 163 API route handlers, 109 migrations (214 tables), auth/session/admin libraries, all provider webhooks, public forms, uploads, secrets, headers, client bundle, CI.
-**Code audited:** workspace `freebuff/7b634b9f79b7a73c242fdc3a` (local HEAD `9f5938a`).
-**Production probed (read-only):** https://gozenvio.com, deployment `3cdcf8c`.
-**Method:** full code review of every route and data-access path, scripted SQL/tenant-predicate scan, migration RLS/grant analysis, dependency audit, and non-destructive live probes (no accounts created, no writes, no emails sent).
+- **Date:** 2026-12-06
+- **Auditor:** independent, read-only audit
+- **Repository:** tylperry1/Zenvio, branch `freebuff/7b634b9f79b7a73c242fdc3a`, HEAD `03be42e`
+- **Production:** https://gozenvio.com (anonymous, read-only probes only)
+- **Scope:** application security, authentication, authorization, tenant isolation, API security,
+  injection, browser security, secrets, uploads, audit logging
+- **Out of scope / not performed:** credentialed testing, live database inspection, destructive or
+  load testing, payment/email/SMS delivery tests, actual penetration testing
 
----
+## 1. Executive summary
 
-## Verdict
+Zenvio's security engineering is materially stronger than a typical pre-launch SaaS: server-side
+session resolution on every request, database-resolved admin roles, capability-gated support tooling,
+hashed rate-limit keys, content-sniffed uploads, HMAC/signature-verified webhooks, GitHub-OIDC job
+authorization, and parameterized SQL with allow-listed identifiers. No Critical or High exploitable
+vulnerability was confirmed by static review and anonymous probing.
 
-**No Critical or High-severity vulnerability was found.** The platform is materially above typical
-security baseline for an app of this size: every mutating endpoint authenticates, every tenant
-resource is scoped in the same SQL statement, every webhook verifies a signature before writing,
-all secrets are encrypted at rest and none reach the browser, and SQL is fully parameterized.
+Two issues dominate the residual risk:
 
-This audit **cannot certify "fully secure"** in the absolute sense, and no audit can. It can certify:
+1. **Production is not running the audited build.** Live evidence (CSP, `/api/health` body) proves the
+   deployed release predates HEAD. The P1 nonce CSP and the minimized health response are committed
+   but not live. Prior remediation claims therefore cannot be treated as deployed.
+2. **Tenant isolation is application-enforced for most of the schema.** Only five legacy `public`
+   tables have RLS policies; there is no `FORCE ROW LEVEL SECURITY` anywhere, and newer features query
+   the schema as the owning database role with hand-written `user_id` filters. No missing filter was
+   found in the routes reviewed, but a single future omission would be a cross-tenant breach with no
+   database backstop.
 
-| Area | Verdict |
+Additionally, the platform's highest-value account (master admin, cross-tenant by design) has no
+multi-factor authentication.
+
+| Severity | Count |
 |---|---|
-| Authentication & session handling | **PASS** (with one session-cookie check that needs a real login) |
-| Authorization / tenant isolation (163 routes) | **PASS** — no IDOR, privilege escalation or mass-assignment found |
-| Payment & webhook integrity | **PASS** — server-side prices, signed + idempotent webhooks, ownership checks |
-| Injection (SQL/command/template) | **PASS** — parameterized queries; allow-listed identifiers only |
-| Secrets & client exposure | **PASS** — AES-256-GCM vault, hashed bearer tokens, no `NEXT_PUBLIC_` secret, `.env` untracked |
-| Uploads & file serving | **PASS** — content sniffing, re-encode, size caps, forced download, sandbox CSP |
-| Rate limiting & abuse controls | **PASS with gaps** — CAPTCHA unconfigured in production; per-IP limits only |
-| Browser hardening (CSP/headers) | **PASS on authenticated consoles** — nonce CSP on `/app` and `/admin`; prerendered marketing pages keep a stable inline-allow policy; HSTS lacks `includeSubDomains` |
-| Database defence-in-depth | **CONDITIONAL** — RLS is not `FORCE`d and runtime uses the table-owner role |
-| Dependency posture | **PASS after this pass** — 2 moderate advisories patched; 1 low transitive remains |
+| Critical | 0 |
+| High | 0 confirmed (1 release blocker: deployment drift) |
+| Medium | 3 |
+| Low | 7 |
+| Informational | 6 |
 
-Residual risk is **hardening and blast-radius**, not a known exploitable hole.
+## 2. Method and evidence standard
 
----
+- Static review of `src/lib/auth.ts`, `src/lib/server.ts`, `src/lib/admin.ts`, `src/lib/auth-rate-limit.ts`,
+  `src/lib/booking-protection.ts`, `src/lib/job-authorization.ts`, `src/lib/uploads.ts`,
+  `src/lib/guest-uploads.ts`, `src/lib/support.ts`, `src/lib/support-ops.ts`, `src/lib/support-visitor.ts`,
+  `src/lib/postgres-backend.ts`, `src/middleware.ts`, `src/lib/csp.ts`, and sampled API routes.
+- Automated route scan over all **163** `src/app/api/**/route.ts` files for auth markers, same-origin
+  checks, body limits, SQL interpolation and method surface.
+- Anonymous HTTPS GET/OPTIONS probes against production (≤ 30 requests, 1 s spacing). No payload
+  fuzzing, no authentication attempts, no writes.
+- `npm ci`, `npm test` (650/650), `npm run typecheck` (0), `npx next build` (0), `npm audit` (1 low).
+- Migration review: 109 files in `postgres/migrations`, plus the legacy `supabase/` directory.
 
-## Fixed in this pass (verified)
+Everything requiring a database, an account, an email inbox or provider credentials is marked
+**Not tested — no authorized test environment**. No claim below rests on a prior QA report.
 
-| # | Change | Why | Verification |
-|---|---|---|---|
-| F1 | `next` 15.5.28 → **15.5.29** | Three moderate Next advisories (Edge cookie duplication, SVG optimizer bypass, response injection). None reachable today (nodejs middleware, no `next/image`, no pass-through `Response`), but all fixed in a patch. | `npm audit` no longer reports `next` |
-| F2 | `better-auth` 1.7.13 → **1.7.16** | Two moderate account-takeover advisories fixed in 1.7.16 (unverified OAuth email linking; stale email-change link). Neither flow is exposed today (GET-only catch-all, password auth only), but the exposure would return silently with any future OAuth/change-email work. | `npm audit` clean for `better-auth`; auth tests pass |
-| F3 | `src/lib/booking-protection.ts` — `clientIp()` now prefers the edge-owned `x-vercel-forwarded-for` header | Rate-limit keys were derived from client-controllable `x-forwarded-for` first. A spoofed leading value could rotate the bucket and bypass booking/upload/CAPTCHA limits. | `tests/booking-protection.test.mjs` passes unchanged |
-| F4 | `src/app/api/health/route.ts` — returns `{status:"ok"}` only | Unauthenticated endpoint disclosed stack version and whether accounts/DB were configured. | Typecheck + build; no test referenced the removed fields |
+### Prior remediation reviewed (not assumed)
 
-### P1 hardening (implemented in the same change set)
+The repository's earlier audit listed F1–F7. Independent checks in HEAD:
 
-| # | Change | Why | Verification |
-|---|---|---|---|
-| F5 | Nonce CSP for `/app` and `/admin` (`src/lib/csp.ts`, `src/middleware.ts`, `next.config.ts`) | Removes `script-src 'unsafe-inline'` from the consoles that hold customer data. Next stamps its scripts with a per-request nonce; the one custom inline script (theme boot) is allowed by its exact SHA-256 hash. Prerendered marketing pages keep the inline-allow policy because their flight payload is inlined at build time and no nonce can exist there. | `tests/security-hardening.test.mjs`; live production-server HTML: header nonce present and matched the `<script nonce=…>` attribute, theme hash matched the inline script, `unsafe-inline` absent from `script-src`, `object-src 'none'` present |
-| F6 | Support capability defaults reduced to `inbox, reply` (`src/lib/support-options.ts`) | A new support employee can answer conversations but no longer sees customer contact, account history or subscription data until an administrator grants those capabilities. | `tests/security-hardening.test.mjs` asserts the exact default set |
-| F7 | Auth throttle keyed by email **and** client IP, with a per-source ceiling (`src/lib/auth-rate-limit.ts` plus the three call sites) | One caller can no longer exhaust a victim's email budget and deny sign-in; a single host still cannot enumerate addresses across many emails (30/minute per source, 10/minute per email+IP). Keys remain SHA-256 hashes. | `tests/security-hardening.test.mjs` covers the pair limit, the source ceiling and hashed keys; early-access route test updated for the new IP argument |
+| Item | HEAD state | Deployed state |
+|---|---|---|
+| F1 `next` 15.5.29 | `package.json` confirms | Not verifiable from outside |
+| F2 `better-auth` 1.7.16 | `package.json` confirms | Not verifiable from outside |
+| F3 `clientIp` prefers `x-vercel-forwarded-for` | `src/lib/booking-protection.ts` confirms | Not verifiable |
+| F4 `/api/health` liveness-only | `src/app/api/health/route.ts` returns only `{status:"ok"}` | **Contradicted**: live body includes `accounts` and `version` |
+| F5 least-privilege support defaults | `src/lib/support-options.ts` | Not verifiable |
+| F6 nonce CSP on `/app`, `/admin` | `src/lib/csp.ts`, `src/middleware.ts` | **Contradicted**: live CSP uses `'unsafe-inline'`, no nonce |
+| F7 auth throttle by email+IP | `src/lib/auth-rate-limit.ts` | Not verifiable |
 
-Checks run after the changes, with exit codes:
+The F4/F6 contradictions are the basis of SEC-01.
 
-```
-npm audit --omit=dev --audit-level=moderate   → exit 0 (1 low, transitive node-forge)
-npm test                                      → exit 0 (650 tests, 650 pass, 0 fail)
-npm run typecheck                             → exit 0
-npm run build                                 → exit 0 (Next production build)
-```
+## 3. Findings
 
-`npm audit` now reports only **1 low**: `node-forge@1.4.3` via `passkit-generator` (RSA
-multi-prime parsing). Zenvio signs its own Wallet passes with its own key; no attacker-supplied
-key material reaches it. Upgrade when `passkit-generator` pulls `node-forge >= 1.4.4`.
+### SEC-01 — Production runs an older build than the audited commit
+- **Severity:** MEDIUM (release blocker; security-relevant drift)
+- **Category:** Deployment / configuration integrity
+- **Component:** Vercel production deployment
+- **Route/component:** global headers, `/api/health`, `/app`, `/admin`
+- **Description:** The live deployment does not match HEAD. Two independent signals:
+  (a) `/api/health` returns `{"status":"ok","accounts":"configured","version":"0.1.0"}` while HEAD's
+  route returns only `{"status":"ok"}`; (b) `/app` and `/admin` return
+  `script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com` with no nonce and omit
+  `object-src 'none'`, while HEAD's `strictCsp()` emits a nonce and `object-src 'none'`.
+- **Evidence:**
+  ```
+  $ curl -s https://gozenvio.com/api/health
+  {"status":"ok","accounts":"configured","version":"0.1.0"}
+  $ curl -sI https://gozenvio.com/app | grep -i content-security-policy
+  ... script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com ...
+  ```
+  `src/app/api/health/route.ts` returns only `{status:"ok"}`; `src/lib/csp.ts` defines `strictCsp(nonce)`.
+- **Reproduction:** fetch `/api/health` and the response headers for `/app`.
+- **Actual vs expected:** actual = older build with weaker console CSP and extra health detail;
+  expected = audited HEAD deployed, nonce CSP active on `/app` and `/admin`.
+- **Impact:** Security fixes reviewed in this audit (CSP, health minimization, header parity) are not
+  protecting production. Other unreviewed deltas between the deployed commit and HEAD may exist.
+- **Recommended correction:** deploy the audited commit through the normal release process, then
+  re-check `/api/health`, CSP nonce/theme hash on `/app` and `/admin`, and the deployed commit SHA.
+  Add a post-deploy smoke check that asserts these.
+- **Likelihood:** certain (observed). **Impact:** medium.
+- **Verification:** Confirmed by anonymous dynamic probing + source comparison.
+- **Remediation status:** Open (deployment action, not code).
 
-> These changes are committed and pushed on the chat branch. Production still runs `3cdcf8c`;
-> they require a normal review and deploy (deploy was out of scope).
+### SEC-02 — Master admin has no multi-factor authentication
+- **Severity:** MEDIUM
+- **Category:** Authentication
+- **Component:** `src/lib/auth.ts`, admin console
+- **Description:** Better Auth is configured with email/password only. A search for
+  `twoFactor|mfa|totp` across `src/lib/auth.ts`, `src/lib/admin.ts` and `src/app/api/auth` returns no
+  matches. The master admin can read every tenant's account data, manage subscriptions, rotate provider
+  credentials, impersonate support views and change pricing. A single phished or reused password is
+  therefore a platform-wide compromise.
+- **Evidence:** `src/lib/auth.ts` config contains `emailAndPassword`, `emailVerification`, `session`,
+  `rateLimit`, `plugins:[nextCookies()]` — no second factor. `grep -rn 'twoFactor|mfa|totp'` → none.
+- **Reproduction:** sign in with only email + password (requires an account; not performed).
+- **Actual vs expected:** actual = single factor; expected (for a cross-tenant administrator) = TOTP or
+  WebAuthn second factor, at minimum on master-admin sessions.
+- **Impact:** Account takeover escalates to full platform and customer-data compromise.
+- **Recommended correction:** enable Better Auth's two-factor plugin or an equivalent TOTP/WebAuthn
+  factor for `platform_roles` holders; require re-authentication for credential rotation and destructive
+  account actions.
+- **Likelihood:** low–medium (credential phishing/reuse). **Impact:** high.
+- **Verification:** Confirmed by code inspection; exploit not attempted.
+- **Remediation status:** Open.
 
----
+### SEC-03 — Tenant isolation has no database backstop for most of the schema
+- **Severity:** MEDIUM
+- **Category:** Authorization / multi-tenant isolation (defense in depth)
+- **Component:** `postgres/migrations`, `src/lib/postgres-backend.ts`, direct `getPool()` queries
+- **Description:** RLS is enabled only on a subset of tables, and policies exist only for five legacy
+  `public` tables (`profiles`, `event_types`, `availability`, `contacts`, `bookings`). No migration
+  contains `FORCE ROW LEVEL SECURITY`. The adapter switches to `authenticated` with
+  `zenvio.user_id` set for those legacy tables, but most product features (support, inbox, documents,
+  envelopes, marketplace, studio, growth, NFC, analytics, messaging) query with `getPool()` as the
+  database owner and enforce ownership with explicit `WHERE user_id=$n` clauses.
+- **Evidence:**
+  ```
+  $ grep -rn 'force row level' postgres/ supabase/   → NONE
+  $ grep -rhoE 'create policy ... on (public|private)\.[a-z_]+' postgres/migrations | ...
+        4 public.event_types, 2 public.profiles, 2 public.bookings, 1 contacts, 1 availability
+  ```
+  `src/lib/postgres-backend.ts` sets `set local role authenticated` and `zenvio.user_id`; e.g.
+  `src/app/api/clients/route.ts` uses `getPool().query(... WHERE c.user_id=$1)`.
+- **Reproduction:** requires database access to demonstrate a missing filter; none found in the routes
+  reviewed.
+- **Actual vs expected:** actual = application-enforced isolation for most tables; expected = RLS (or
+  equivalent) as a second layer for tenant-scoped tables.
+- **Impact:** any future missed `user_id` predicate, mass-assignment path or new query becomes a
+  cross-tenant data breach instead of a denied query.
+- **Recommended correction:** enable RLS with per-tenant policies on every tenant-scoped table and
+  `FORCE ROW LEVEL SECURITY` where the app role is the owner, or route all tenant queries through a
+  `SET LOCAL ROLE` connection with policies. Add a CI check that fails when a tenant table has RLS
+  disabled.
+- **Likelihood:** latent. **Impact:** high if triggered.
+- **Verification:** Confirmed by migration and query inspection; no concrete bypass found.
+- **Remediation status:** Open (architectural).
 
-## Findings
+### SEC-04 — Production console CSP still allows inline script
+- **Severity:** LOW
+- **Category:** Browser security / XSS mitigation
+- **Component:** `/app`, `/admin` responses
+- **Description:** The deployed policy uses `script-src 'self' 'unsafe-inline'` and does not include
+  `object-src 'none'`. HEAD's nonce policy is not live (see SEC-01). No user-controlled HTML sink was
+  found that would turn this into an exploit.
+- **Evidence:** live header, reproduced in SEC-01; `dangerouslySetInnerHTML` is used only for
+  server-generated QR SVG (`qrcode`) and the constant theme boot script
+  (`src/components/theme-boot.tsx`, `src/app/page.tsx`).
+- **Impact:** If an HTML injection were ever introduced, inline script execution would not be blocked.
+- **Recommended correction:** deploy HEAD; keep `style-src 'unsafe-inline'` under review; add a
+  regression check that authenticated routes carry a nonce and no `unsafe-inline` in `script-src`.
+- **Verification:** Confirmed live. **Remediation status:** Mitigated in code, not deployed.
 
-Severity reflects exploitability **in the current tree**, not theoretical impact alone.
+### SEC-05 — `/api/health` discloses version and account configuration
+- **Severity:** LOW
+- **Category:** Information disclosure
+- **Component:** `/api/health`
+- **Description:** Production returns the application version and whether accounts are configured.
+  HEAD has already minimized this to liveness only, but the change is not deployed.
+- **Evidence:** live body in SEC-01; HEAD route source.
+- **Impact:** Minor reconnaissance aid (version fingerprinting, confirms live account backend).
+- **Recommended correction:** deploy HEAD; keep detailed readiness behind `adminSession("health")`.
+- **Verification:** Confirmed live. **Remediation status:** Mitigated in code, not deployed.
 
-> **Status:** M1, M3 and L1 are fixed in this pass (F5–F7). Their entries below describe the
-> pre-fix state and remain as the record of what was found. M2, M4 and the Low/Info items are open.
+### SEC-06 — Email verification is conditional on runtime mail configuration
+- **Severity:** LOW
+- **Category:** Authentication / account integrity
+- **Component:** `src/lib/auth.ts`
+- **Description:** `requireEmailVerification: mailConfigured()` means that when `RESEND_API_KEY` or
+  `AUTH_EMAIL_FROM` is absent, unverified email/password accounts can sign in. The production mail
+  state cannot be read without credentials.
+- **Evidence:** `src/lib/auth.ts` (`mailConfigured = Boolean(RESEND_API_KEY && AUTH_EMAIL_FROM)`).
+- **Impact:** Unverified addresses can hold workspaces and receive booking notifications; address
+  ownership is not proven.
+- **Recommended correction:** decide explicitly whether verification is mandatory in production and
+  make the gate a deployment invariant rather than a side effect of mail configuration.
+- **Verification:** Confirmed by code; production configuration **Not tested**.
+- **Remediation status:** Open (product decision).
 
-### Medium
+### SEC-07 — CAPTCHA is disabled in production; booking/support abuse relies on rate limits only
+- **Severity:** LOW
+- **Category:** Abuse prevention
+- **Component:** `/api/book`, `/api/support/visitor`, `/api/early-access`
+- **Description:** `/api/config` returns `"captchaSiteKey":""`, so Turnstile is off. Protection is
+  per-IP/email rate limiting (`10/hour`, `40/day` bookings; `5/hour`, `20/day` visitor chats).
+- **Evidence:** live `/api/config`; `src/lib/booking-protection.ts` (`captchaKeys()` returns null
+  without both keys).
+- **Impact:** Distributed or rotating-IP spam is bounded but not challenged; booking and support inbox
+  pollution remains possible.
+- **Recommended correction:** configure Turnstile keys if abuse is observed; keep the current limits.
+- **Verification:** Confirmed live + code. **Remediation status:** Open (configuration).
 
-**M1 — Support capability defaults fail open** *(fixed — F6)* (`src/lib/support-options.ts:128-138`, `src/lib/support-ops.ts:26`)
-An employee granted the `support` staff permission but with **no `private.support_agents` row** gets
-`defaultSupportCapabilities` automatically: `inbox, reply, assign, notes, attachments,
-customer_contact, customer_account, subscription_view`. That silently grants customer name/email,
-account history and subscription visibility to someone the admin never configured.
-*Fix:* default to `["inbox","reply"]` and require `customer_contact`, `customer_account` and
-`subscription_view` to be granted explicitly. Provision a `support_agents` row on first login.
+### SEC-08 — Per-IP auth ceiling can cause collateral 429s behind shared NAT
+- **Severity:** LOW
+- **Category:** Availability / authentication
+- **Component:** `src/lib/auth-rate-limit.ts`
+- **Description:** The source ceiling is 30 attempts/minute per IP across all addresses. An attacker
+  (or a busy office/NAT) can exhaust it and temporarily block legitimate sign-ins from the same IP.
+  The email+IP pair limit correctly prevents victim-specific lockout.
+- **Evidence:** `PAIR_LIMIT = 10`, `SOURCE_LIMIT = 30`, keys are SHA-256 hashes.
+- **Impact:** Short-lived denial of sign-in for co-located users; no account lockout.
+- **Recommended correction:** raise/scope the source ceiling by ASN or route, or return `Retry-After`.
+- **Verification:** Confirmed by code; not load-tested. **Remediation status:** Open.
 
-**M2 — RLS is defence-in-depth only; runtime role owns the schema** (`postgres/migrations/001_postgres.sql:8,84-101`, `src/lib/postgres-backend.ts:145-158`)
-RLS is enabled on 69 of 214 tables (all tenant tables in `public`), but **0 tables use
-`FORCE ROW LEVEL SECURITY`** and the app connects as the table owner. Policies apply only because
-`postgresBackend()` executes `set local role authenticated`. Every other query (≈90% of the data
-access, including all 145 `private.*` tables) relies solely on hand-written `user_id = $n`
-predicates. Those predicates are present everywhere today — no bypass was found — but there is no
-second layer to fail closed, and the `private` schema is protected only by `REVOKE ALL`.
-*Fix:* split migrator/runtime roles (`NOBYPASSRLS`, explicit grants), add `FORCE ROW LEVEL SECURITY`
-to `public` tenant tables, and add a CI assertion that every new table has `ENABLE` + `FORCE` RLS
-and a policy.
+### SEC-09 — Large exports lack per-account rate limits
+- **Severity:** LOW
+- **Category:** Resource exhaustion
+- **Component:** `/api/clients?export=csv`, `/api/admin/activity?export`, financial CSV
+- **Description:** These endpoints can serialize up to 50,000 contact rows or 5,000 audit rows per call.
+  No `allowRequest`/`allowAuthAttempt` guard is applied (31 of 163 routes use a limiter).
+- **Evidence:** `src/app/api/clients/route.ts` (`LIMIT 50000`), `src/app/api/admin/activity/route.ts`
+  (`LIMIT 5000`), `grep -rl 'allowRequest|allowAuthAttempt' src/app/api | wc -l → 31`.
+- **Impact:** A compromised or malicious authenticated account can add memory/DB load; not a
+  cross-tenant issue.
+- **Recommended correction:** per-user limits on export routes and/or streaming with smaller batches.
+- **Verification:** Confirmed by code. **Remediation status:** Open.
 
-**M3 — CSP allows inline script** *(fixed for `/app` and `/admin` — F5)* (`next.config.ts:28-33`)
-`script-src 'self' 'unsafe-inline'` with no nonce. No exploitable sink exists today (all five
-`dangerouslySetInnerHTML` uses are static or server-generated QR SVG), but CSP provides no script
-mitigation if any future sink reflects guest names, notes or document titles.
-*Fix:* per-request nonce via middleware plus `nonce` on Next scripts; then remove
-`'unsafe-inline'`. Keep `style-src` inline until styles are externalized.
+### SEC-10 — Some browser-hardening headers are absent
+- **Severity:** LOW
+- **Category:** Browser security
+- **Component:** Global response headers
+- **Description:** HSTS is `max-age=63072000` without `includeSubDomains`/`preload`; there is no
+  `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy`, and
+  `/.well-known/security.txt` returns 404. Existing controls are otherwise solid
+  (`X-Frame-Options: DENY`, `frame-ancestors 'none'`, nosniff, Referrer-Policy, Permissions-Policy).
+- **Evidence:** live header dump; `/.well-known/security.txt` → 404.
+- **Impact:** Reduced isolation against cross-origin window attacks and no vulnerability-disclosure
+  contact; low practical risk for this app.
+- **Recommended correction:** add the headers after checking third-party flows (Stripe/Google), and
+  publish `security.txt`.
+- **Verification:** Confirmed live. **Remediation status:** Open.
 
-**M4 — CAPTCHA is not configured in production** (`/api/config` → `captchaSiteKey:""`)
-`booking-protection.ts` treats missing Turnstile keys as "no CAPTCHA", so public bookings, service
-requests, support, uploads, growth checkout and gift-card redemption rely only on per-IP DB
-counters. Scripted spam from rotating IPs is possible; no email-bomb path was found (delivery is
-deduped per email).
-*Fix:* set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in the integration vault before any
-marketing spend. The code enforces CAPTCHA as soon as they exist.
+### SEC-11 — Inline styles are allowed by CSP on every surface
+- **Severity:** INFORMATIONAL
+- **Category:** Browser security
+- **Description:** `style-src 'self' 'unsafe-inline'` is required by the current styling approach;
+  `script-src 'unsafe-inline'` remains on prerendered public pages because their flight payload is
+  inlined at build time. This is a documented architectural trade-off, not a finding of exploitability.
+- **Evidence:** `src/lib/csp.ts` comments and `publicCsp()`.
+- **Recommended correction:** none required for launch; revisit if a nonce-compatible public rendering
+  strategy is adopted.
 
-### Low
+### SEC-12 — Session cookie attributes are defaults, not explicitly pinned
+- **Severity:** INFORMATIONAL (verification gap)
+- **Category:** Session management
+- **Description:** No explicit cookie configuration exists in `src/lib/auth.ts`; Better Auth defaults
+  are relied upon. The visitor cookie is explicitly `HttpOnly; SameSite=Lax; Secure` on HTTPS and
+  `Path=/api/support` (`src/lib/support-visitor.ts`). Session cookie flags could not be observed
+  without an account.
+- **Recommended correction:** pin `httpOnly`, `secure`, `sameSite` and cookie name explicitly so a
+  dependency default change cannot weaken them; add a test.
+- **Verification:** Not tested live (no account).
 
-**L1 — Email-only auth throttle enables a 1-minute login lockout** *(fixed — F7)* (`src/lib/auth-rate-limit.ts:5-9`)
-The key is `sha256(action + ":" + email)` with a limit of 10/minute. An attacker can keep any
-victim's email at `429` by sending 10 failed sign-ins per minute (they cannot guess the password,
-but they can deny login). The same pattern is used for `early-access-email`.
-*Fix:* key on `email + client IP`, keep a separate per-IP ceiling, and count failures rather than
-attempts. Do not let an unauthenticated party consume a victim's budget alone.
+### SEC-13 — Public support endpoint reveals staff presence
+- **Severity:** INFORMATIONAL
+- **Category:** Information disclosure
+- **Description:** `GET /api/support/visitor` returns `{ticket:null, online:false}` to anyone,
+  exposing whether a support agent is currently available.
+- **Evidence:** live probe; `src/lib/support-visitor.ts` (`online: await supportOnline()`).
+- **Impact:** Negligible; arguably intended product behavior.
 
-**L2 — Admin SQL scope aliases staff to `master_admin`** (`postgres/migrations/039_staff_access.sql:22-37`, `src/app/api/admin/route.ts:10-40`)
-Inside a scoped call, any staff member whose `permissions` contains `zenvio.admin_scope` is treated
-as `master_admin` by SQL, and every `admin_*` RPC checks only that string. Contained today: the
-route maps each view to one matching RPC and is the only caller that sets a scope. A future route
-reusing one scope for several RPCs becomes a cross-tenant leak.
-*Fix:* pass the required area into each RPC and compare it inside the function, or give staff a
-distinct role instead of aliasing to master admin. Give `view=insights` its own permission.
+### SEC-14 — Legacy/dead surfaces increase review and attack surface
+- **Severity:** INFORMATIONAL
+- **Category:** Attack surface / hygiene
+- **Description:** `/api/catalog` exists in HEAD but returns 404 in production (or vice versa depending
+  on deploy); `supabase/` retains legacy SQL; `.audit-main/` is a 19 MB detached worktree with a full
+  duplicate of the source; `public/` holds 211 files (4.8 MB). No credentials or `.env` files are
+  tracked (only `.env.example`), and a secret-pattern scan found only documentation/test fixtures.
+- **Evidence:** `ls -a`, `git log -- '.env*'` shows only `.env.example`, secret-pattern grep hits are
+  confined to `.audit-main` and tests.
+- **Recommended correction:** remove dead routes/files and the detached worktree; keep one source tree.
 
-**L3 — Two signing audit reads are not self-scoped** (`src/app/api/documents/route.ts:36`, `src/app/api/envelopes/route.ts:76`)
-`signing_activity` is read by `document_id` and `signature_events` by `envelope_id`, without
-`user_id`. Safe because the parent row was just fetched with `AND user_id=$2` and 404s otherwise.
-Fragile if the parent check is ever reordered.
-*Fix:* add an `EXISTS (... AND user_id=$2)` predicate to both statements.
+### SEC-15 — No step-up authentication and partial audit coverage for destructive admin actions
+- **Severity:** INFORMATIONAL
+- **Category:** Administrative security / logging
+- **Description:** Sensitive admin operations are permission-gated and several write to
+  `private.operation_log` / `private.admin_audit_log` (users, entitlements, support, billing). There is
+  no re-authentication before credential rotation, account deletion or refunds, and audit coverage is
+  not uniform across every admin mutation.
+- **Recommended correction:** require recent re-auth for destructive/credential actions and assert an
+  audit row for each such handler in tests.
+- **Verification:** Partial code review; not exhaustively enumerated.
 
-**L4 — Address update relies on a prior ownership check** (`src/app/api/clients/route.ts:174,214`)
-`UPDATE private.addresses ... WHERE id=$1` has no `workspace_id`; the `contact_id` was verified
-owned two statements earlier. A future contact-sharing feature would turn this into a cross-workspace
-overwrite. *Fix:* carry `AND workspace_id=$3` through the lookup and the update.
+### SEC-16 — Positive controls verified during this audit
+- **Severity:** INFORMATIONAL (control assurance)
+- **Description:**
+  - `body()` enforces `application/json`, a 16 KiB cap, non-array objects and JSON parsing.
+  - `readUpload()` caps bytes without trusting `Content-Length`; `normalizeAttachment()` sniffs content,
+    re-encodes images (strips metadata) and serves downloads with `attachment`, `nosniff` and a sandbox CSP.
+  - Guest uploads are bound to a hashed browser key and claimed atomically; unclaimed files expire.
+  - Stripe webhooks use `constructEvent`; Daily video uses an HMAC; GitHub Actions jobs use OIDC claim
+    validation + RS256 verification with a 10-minute token lifetime.
+  - Admin roles and staff permissions are resolved from the database on every request, so revocation is
+    immediate; 18 admin routes are master-admin-only by design (no permission argument).
+  - All 17 mutating routes that do not call `sameOrigin` directly are either signature-verified webhooks
+    or delegates whose library performs the same-origin check (`support*`, `support-ops`).
+  - Owner bootstrap requires a ≥32-byte token compared with `timingSafeEqual`, is advisory-locked and
+    single-use; the reserved address cannot self-register.
+  - Integration secrets are AES-256-GCM encrypted with a server key; GET endpoints expose only
+    configured booleans.
+  - `dangerouslySetInnerHTML` appears only for server-generated QR SVG and a constant theme script.
 
-**L5 — Calendar feed tokens are stored in plaintext** (`src/app/api/calendars/feed/route.ts:31-35`)
-`private.calendar_feeds.token` is a UUIDv4 used directly as the bearer credential and compared in
-SQL. 122 bits is unguessable, but every other bearer token in the app is stored as a SHA-256 hash.
-*Fix:* store `sha256(token)` and look up the hash; rotate existing feeds.
+## 4. Authentication review detail
 
-**L6 — Gelato webhook secret travels in the query string** (`/api/marketplace/gelato/webhook?token=…`)
-Verification is correct (SHA-256 of a 32-byte token, constant-time), but query strings land in access
-logs and error reporting. *Fix:* accept `x-zenvio-webhook-token` as the primary channel, keep the
-query form temporarily, and rotate the token if logs are shared.
+| Control | State | Evidence |
+|---|---|---|
+| Password minimum | 12 chars (`1` on sign-in only, to avoid locking legacy users) | `src/lib/auth.ts`, `src/app/api/auth/route.ts` |
+| Session lifetime | 30 days, refresh at most daily, cookie cache off | `src/lib/auth.ts` |
+| Password reset | Token flow; revokes sessions; generic response | `src/lib/auth.ts`, `/api/auth` action `recover` |
+| Email verification | On signup when mail configured; auto-sign-in off | `src/lib/auth.ts` |
+| Enumeration | Sign-in errors normalized to "Email or password is incorrect"; recovery always generic | `src/app/api/auth/route.ts` |
+| Brute force | Better Auth DB limiter 20/min + custom 10/min pair + 30/min IP | `src/lib/auth.ts`, `src/lib/auth-rate-limit.ts` |
+| Account deactivation | Blocks session creation and every `session()` call | `src/lib/auth.ts`, `src/lib/server.ts` |
+| Logout | `auth.api.signOut`; cookies forwarded from Better Auth | `/api/auth` |
+| MFA | **Absent** | grep |
+| OAuth | Google/Microsoft used for calendars, not user login | `src/lib/google-calendar.ts` |
 
-**L7 — Auth `baseURL` silently falls back to `http://localhost:3000`** (`src/lib/auth.ts:19-24`)
-If both `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` are missing in a deployment, cookies lose
-`Secure`, reset links point at localhost, and origin checks use the wrong origin. Production is
-correctly configured today. *Fix:* fail closed in production and set
-`advanced.useSecureCookies: true` explicitly.
+Not tested: password-reset token replay, session fixation/rotation, cookie flags, concurrent session
+revocation, and MFA bypass (no MFA). These require an isolated account environment.
 
-**L8 — Push notification click URL is not same-origin-restricted** (`public/sw.js` `notificationclick`)
-A notification payload can navigate to an arbitrary URL. Payloads require a VAPID-signed push, so
-this is a compromised-server/insider scenario. *Fix:* resolve the target against `self.location.origin`
-and reject external/non-`/` paths.
+## 5. Authorization review detail
 
-**L9 — Soft 404s on public booking/profile pages** (`/book/<unknown>`, `/p/<unknown>`)
-Both return HTTP 200 with a generic, `noindex` body. No enumeration oracle was found (bodies are
-identical and the API returns 404), but it hurts crawler/monitoring semantics. *Fix:* `notFound()`
-in the page when the slug lookup fails.
+- `session()` verifies the Better Auth session server-side and rejects deactivated accounts on every
+  call; there is no client-side-only protection on API routes.
+- `adminSession()` resolves `current_platform_role` / `current_staff_access` from Postgres per request;
+  the master admin is the only role that passes with no permission argument. Staff permissions are
+  validated with `isStaffPermission` before storage and on read.
+- Team workspace permissions (`members`, `pages`, `appointments`, `settings`, `schedule`) are resolved
+  from the team role and enforced in team routes; ownership cannot be delegated to non-owners.
+- Support tooling adds a second capability layer (`inbox`, `reply`, `notes`, `attachments`, `assign`,
+  `merge`, `escalate`, `analytics`, `sla_manage`, `agent_manage`, `customer_contact`,
+  `customer_account`, `subscription_view`, `billing_view`). Contact fields and visitor token secrets
+  are stripped when the capability is absent.
+- Authorized cross-tenant access exists by design for master admin and support staff; it is not an IDOR.
+  All such reads are audited or capability-gated.
 
-### Info
+## 6. Secrets and environment
 
-- `/app` returns a 200 shell to anonymous visitors before the client redirect. No data is embedded
-  (every data API returns 401), but a server-side redirect would make the gate assertable.
-- `admin/operations` returns Node version, environment and migration timeline to staff holding only
-  one of six permissions; gate `healthDetails` behind `health`.
-- `sameOrigin()` compares against the Host-derived origin. Vercel rejects forged Hosts (verified
-  404), and cookies are host-scoped, so this is not exploitable; pinning configured origins is safer
-  behind another proxy.
-- HSTS is `max-age=63072000` without `includeSubDomains`/`preload`; no COOP/CORP. Add at the edge
-  only once every subdomain is HTTPS-only.
-- CI runs `npm audit --audit-level=high`, so moderate regressions pass. Lower to `moderate`, or add
-  a weekly audit job.
-- `INTEGRATION_ENCRYPTION_KEY` has no key-id/rotation path, and GCM ciphertext is not bound to its
-  secret name (no AAD). Post-compromise hardening only.
-- CI actions use floating `@v4` tags in the PR workflow; pin to commit SHAs.
+- No `.env` file is tracked; history contains only `.env.example`.
+- A scan for Stripe/Resend/AWS/GitHub/private-key patterns found no live credentials in the current tree;
+  hits were documentation strings and test fixtures (including inside `.audit-main`).
+- `process.env` usage is server-side except for `NEXT_PUBLIC_APP_URL`; no provider secret is referenced
+  from a client component (verified by searching for `process.env` in `src/components` and
+  `NEXT_PUBLIC_*` names).
+- Encrypted provider credentials live in `private.integration_secrets`; environment variables are a
+  fallback. Losing `INTEGRATION_ENCRYPTION_KEY` makes them unreadable, as documented.
 
----
+## 7. Logging and error handling
 
-## Controls verified as correct
+- `failure()` returns uniform messages and logs only the error name; no token, email or SQL is logged.
+- `console.log` is absent from `src`; `console.error` calls are limited to failure names/operation names.
+- Sensitive actions write to `private.operation_log` or `private.admin_audit_log` (support actions,
+  balance adjustments, entitlements, user deactivation, staff management, owner bootstrap, pricing).
+  Coverage is not uniform and is listed as SEC-15.
+- Support notifications deliberately exclude message bodies and only link back into Zenvio.
 
-**Authentication.** Email/password only, 12–128 characters, verification configurable, reset
-revokes sessions, deactivated accounts are rejected on session read *and* session creation. The
-Better Auth catch-all (`/api/auth/[...all]`) exports **GET only** and allow-lists `ok`,
-`verify-email`, `reset-password/*`; direct `POST /api/auth/sign-up/email` and
-`/api/auth/sign-in/email` return **405 in production** (verified live). The signup gate and
-`MASTER_ADMIN_EMAIL` reservation therefore cannot be bypassed through the raw handler — the usual
-Better Auth hole is closed.
+## 8. What remains unverified
 
-**Authorization and tenant isolation (163 routes).** Identity is always a session user id, an admin
-permission resolved from the DB on every request, a hashed bearer token, a verified webhook
-signature, or pinned GitHub OIDC. Every resource lookup carries `user_id`/`owner_id`/
-`organization_id`/`contact_id` in the same statement, or performs an ownership check immediately
-before it. Spot-verified in depth: portal links (host **and** client), inbox attachments
-(`accessibleThread`), support attachments (capability gate, internal notes excluded), signing
-envelopes (turn + content hash), R2 files (`id AND user_id`), teams (role + `assertMemberControl`),
-admin users/team (master-admin-only mutations, self/owner protections), assistant actions
-(single-use approval, execution re-scoped to the owner). No request field reaches a column name or
-an unvalidated table.
+1. Live RLS behavior and actual grants in production (`rolbypassrls`, table ownership).
+2. Cross-tenant access with two real accounts/businesses (UI, direct URL, API, exports, search).
+3. Session cookie flags, fixation/rotation and revocation timing.
+4. Password-reset token replay and verification-token misuse.
+5. Email/SMS/payment provider behavior in production.
+6. CAPTCHA and Turnstile verification with real keys.
+7. Rate-limit behavior under load.
+8. Admin audit completeness across all mutation handlers.
+9. Whether production is running the audited commit (evidence says no).
+10. Actual penetration testing (not performed; see `ZENVIO_PENETRATION_TEST_REPORT.md`).
 
-**Money.** Checkout builds line items from server-side Stripe price IDs after
-`verifyChangePrices`; v4 changes require a signed quote that is recomputed against the same
-proration date; growth checkout resolves price and coupon server-side under an advisory lock;
-add-on prices come from the DB row, never the request. Webhooks validate signature, livemode/
-account, amount and ownership before settling.
+## 9. Recommended order of remediation
 
-**Webhooks.** Stripe `constructEvent` (300 s tolerance) for billing, marketplace, growth, Connect
-and sandbox; Svix HMAC + 5 min skew (Resend); HMAC-SHA1 canonical URL (Twilio); Ed25519 + 5 min
-(Telnyx); HMAC-SHA256 + 15 min (Daily); hashed constant-time token (Gelato). Missing secret =
-503, never "accept unsigned". All are idempotent (event tables, advisory locks, payload-hash
-comparison). Live probe: all nine reject unsigned requests (400/401/503).
+1. Deploy the audited commit and prove parity (SEC-01, SEC-04, SEC-05).
+2. Add MFA for master admin (SEC-02).
+3. Put RLS/tenant policies or a role-isolated data layer behind all tenant tables (SEC-03).
+4. Decide and enforce email-verification policy (SEC-06).
+5. Add export rate limits, cookie pinning and header/security.txt hardening (SEC-09, SEC-10, SEC-12).
+6. Remove dead surfaces and the duplicate worktree (SEC-14).
 
-**Injection.** Every request value is a bind parameter. Dynamic SQL is limited to server-built
-allow-lists (`postgresBackend` validates table, columns and `eq.` filters; `studio/service.ts` uses
-a fixed ownership fragment; admin search columns come from `%w` maps). All `SECURITY DEFINER`
-functions in 109 migrations set `search_path=''` (0 exceptions). No `using (true)` policies, no
-`TO anon` policies, no `DISABLE ROW LEVEL SECURITY`.
+## 10. Verdict for this domain
 
-**Secrets.** `.env` untracked (only `.env.example`, names/comments). No `NEXT_PUBLIC_` secret (only
-`NEXT_PUBLIC_APP_URL`). AES-256-GCM with random IV + auth tag; admin surfaces return
-`{key,label,configured,updatedAt}` only. Portal, signing, invite, gift-card and class tokens are
-stored hashed. No token/secret logging. R2 keys validated against `owners/<uuid>/<uuid>` and signed
-URLs capped at 60 s.
-
-**Uploads.** Streamed size caps (Content-Length not trusted), content sniffing, re-encode (strips
-EXIF), PDF stored as attachment, SVG sanitized before rasterization, downloads sent with
-`Content-Disposition: attachment` and `CSP: default-src 'none'; sandbox`.
-
-**Transport/browser.** HSTS, CSP, `X-Frame-Options: DENY`, `nosniff`, Referrer-Policy,
-Permissions-Policy, no `X-Powered-By`, no CORS headers (hostile `Origin` gets no ACAO), TRACE 405,
-`.env`/`.git`/`package.json` not served, forged Host rejected 404. Service worker caches only
-`/_next/static/*` and `/brand/*` — never pages, APIs or documents. Mutating browser routes enforce
-same-origin (the two without a local guard enforce it inside their library). Session cookies are
-`HttpOnly; SameSite=Lax; Secure` by Better Auth default (see limitation).
-
-**Jobs.** `/api/jobs` and the calendar retry accept either a SHA-256 compare of `CRON_SECRET` or a
-GitHub OIDC token pinned to repository id, owner id, `refs/heads/main`, exact workflow ref,
-`github-hosted` runner, 10-minute lifetime and the expected audience.
-
----
-
-## Remediation plan
-
-**P0 — before accepting payments / promoting the launch**
-1. Set `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` (M4). Code already enforces it.
-2. Deploy the four fixes in this pass (F1–F4); re-run the live header/probe set afterwards.
-3. Confirm the Stripe billing webhook subscribes to `checkout.session.expired`,
-   `checkout.session.async_payment_failed` and `charge.failed` (carried from the launch audit —
-   endpoint `we_1Ua4tqQMz0wiUqo0tvGA5VqC` was missing them).
-
-**P1 — first hardening sprint**
-4. Split DB roles and add `FORCE ROW LEVEL SECURITY` + CI table assertion (M2).
-5. ~~Nonce-based CSP and remove `script-src 'unsafe-inline'` (M3).~~ **Implemented** for the authenticated consoles (F5).
-6. ~~Change support capability defaults to least privilege (M1).~~ **Implemented** (F6).
-7. ~~Re-key the auth throttle by email **and** IP, counting failures (L1).~~ **Implemented** (F7).
-8. Pin admin RPC scopes inside SQL (L2).
-
-**P2 — backlog**
-9. Self-scope the two signing audit reads (L3) and the address update (L4).
-10. Hash calendar-feed tokens (L5); move the Gelato token to a header (L6).
-11. Fail closed on missing `BETTER_AUTH_URL` in production and set `useSecureCookies` (L7).
-12. Restrict service-worker navigation to same origin (L8); return real 404s (L9).
-13. Add COOP/CORP, HSTS `includeSubDomains`/`preload`, gate admin `healthDetails`, pin CI actions,
-    lower the audit gate to `moderate`.
-
----
-
-## What could not be verified
-
-- **Live database behaviour.** No `DATABASE_URL` was available. RLS enforcement, the runtime role's
-  `rolbypassrls`/ownership, applied-migration state, PITR and backup restore are reasoned from the
-  migrations and adapter code, not executed. Highest-value confirmation: a two-account test that
-  `SET ROLE authenticated` returns zero rows for the other tenant, plus `SELECT rolbypassrls,
-  rolsuper FROM pg_roles WHERE rolname = current_user`.
-- **Authenticated journey.** No account or inbox was created (would have produced production
-  customer data without authorization). Session-cookie attributes, admin UI behaviour, password
-  reset delivery, MFA/step-up and cross-tenant UI states were not exercised live.
-- **Email and provider dashboards.** Delivery, suppression and webhook endpoint configuration in
-  Stripe/Resend/Twilio/Telnyx/Daily/Gelato were not inspected; only the receiving code is covered.
-- **Load/DoS.** Rate limits were read from code, not exhausted, to avoid abusing production and
-  third-party quotas. No volumetric or slowloris testing.
-- **Deployment drift.** Production runs `3cdcf8c`; the workspace is ahead (e.g. `/api/catalog` is
-  404 live but exists in code). Live results describe the deployed commit, code results describe
-  the workspace. Re-run probes after the next deploy.
-- **CSP in a real browser.** The nonce, script attribute and theme-script hash were verified against
-  locally rendered production HTML, but no browser session was run to confirm zero CSP violations
-  or that every interaction on the consoles still hydrates. Do one signed-in pass after deploy.
-
----
-
-## Evidence index
-
-- Track reports: `docs/security/{authz,database,surface,deps}.md`. Raw probe output is
-  local-only under the git-ignored `artifacts/security/probes/`.
-- Key reviewed files: `src/lib/{auth,server,admin,postgres-backend,booking-protection,uploads,portal,support,support-options,studio/assets,launch/r2,launch/daily-usage,job-authorization}.ts`,
-  `src/app/api/auth/[...all]/route.ts`, `src/app/api/auth/route.ts`, `next.config.ts`,
-  `src/middleware.ts`, `public/sw.js`, `postgres/migrations/{001,027,039,095}.sql`.
+**No Critical or High exploitable vulnerability confirmed.** The application is not cleared for
+unrestricted production until the deployed build matches the audited code and the tenant-isolation
+backstop is addressed. Domain verdict: **CONDITIONAL** — see the final release readiness report.
