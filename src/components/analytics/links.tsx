@@ -1,4 +1,5 @@
-import { Panel, usd } from "@/components/ds";
+import { Panel } from "@/components/ds";
+import { usd } from "@/lib/format";
 import { linksReport } from "@/lib/analytics/reports";
 import type { DateRange } from "@/lib/analytics/range";
 import { BreakdownTable, MetricGrid, SectionNote, SplitPanels, TrendChart } from "./ui";

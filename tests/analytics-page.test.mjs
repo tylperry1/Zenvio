@@ -158,3 +158,19 @@ test("analytics requires the master admin and never a staff permission", async (
 test("a signed-in staff member without platform access is rejected", async () => {
   await assert.rejects(() => render({}, { staff: true }));
 });
+
+test("analytics server views never call helpers exported by the client design system", () => {
+  const format = fs.readFileSync(path.resolve("src/lib/format.ts"), "utf8");
+  assert.ok(format.includes("export const usd"));
+  assert.ok(!/^\s*["']use client["']/m.test(format), "the formatter must stay server-safe");
+  for (const section of ["overview", "revenue", "links"]) {
+    const source = fs.readFileSync(path.resolve(`src/components/analytics/${section}.tsx`), "utf8");
+    assert.ok(
+      !/import\s*\{[^}]*\busd\b[^}]*\}\s*from\s*"@\/components\/ds"/.test(source),
+      `${section} must not import usd from the client module`,
+    );
+    assert.ok(source.includes('from "@/lib/format"'), `${section} imports usd from the server-safe module`);
+  }
+  const ds = fs.readFileSync(path.resolve("src/components/ds.tsx"), "utf8");
+  assert.ok(ds.includes('export { usd } from "@/lib/format"'), "client code keeps one formatter import site");
+});
