@@ -13,7 +13,8 @@
     "billing:link-live-catalog": "node scripts/billing-link-live-catalog.mjs",
     "marketing:seed": "node scripts/marketing/seed-demo.mjs",
     "marketing:capture": "node scripts/marketing/capture.mjs",
-    "marketing:compose": "node scripts/marketing/compose.mjs"
+    "marketing:compose": "node scripts/marketing/compose.mjs",
+    "marketing:subset": "node scripts/marketing/publish-subset.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.3.0",

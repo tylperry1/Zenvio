@@ -137,6 +137,8 @@ checkout, marketplace checkout, document signing, HQ) are not advertised here.
 3. Read `Reports/Capture-Results.md` and `Reports/Failed-Captures.md`. Fix the
    application, not the check, if a screen fails.
 4. Run `npm run marketing:compose` to refresh the branded images.
+5. Run `npm run marketing:subset` to refresh the versioned subset in
+   `docs/marketing/screenshots/`.
 
 To add a screen, add an entry to `SHOTS` in `scripts/marketing/demo-config.mjs`
 with its route, the text that proves the feature is on screen and the viewports to
