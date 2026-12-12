@@ -5,9 +5,10 @@ export function publicRegistrationOpen(controls: LaunchControls) {
   return controls.signupEnabled && !controls.invitationOnly && !controls.maintenance;
 }
 export async function launchControls():Promise<LaunchControls>{
- // No settings row is not the same as a closed signup: the product is open,
- // so the public site keeps its account calls to action in this state.
- if(!databaseConfigured())return {...launchDefaults};
+ // Without a database no account can be created, so signup is reported closed
+ // and no page offers a form that cannot work. With a database the stored
+ // settings decide, and signup stays open unless an admin closes it.
+ if(!databaseConfigured())return {...launchDefaults,signupEnabled:false};
  const row=(await getPool().query("SELECT value FROM private.platform_settings WHERE key='launch_controls'")).rows[0]?.value;
  return {...launchDefaults,...row,features:{...launchDefaults.features,...row?.features}};
 }

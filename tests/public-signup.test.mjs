@@ -20,6 +20,15 @@ test("public registration uses the same launch-control flags on page and API", (
   assert.doesNotMatch(page, /Signup is by invitation/);
 });
 
+test("a deployment without a database never advertises open signup", () => {
+  const controls = read("src/lib/launch-controls.ts");
+  // Safe fallback: no database means no account can be created.
+  assert.match(controls, /if\(!databaseConfigured\(\)\)return \{\.\.\.launchDefaults,signupEnabled:false\};/);
+  // With a database the stored row wins and the default stays open.
+  assert.match(controls, /return \{\.\.\.launchDefaults,\.\.\.row/);
+  assert.match(controls, /export const launchDefaults = \{ signupEnabled:true/);
+});
+
 test("signup form is the Better Auth workspace flow with confirmation and partner codes", () => {
   const form = read("src/components/auth-form.tsx");
   assert.match(form, /Start building a better business with Zenvio/);
