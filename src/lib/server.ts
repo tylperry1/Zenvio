@@ -4,8 +4,11 @@ import { databaseConfigured } from "./db";
 import { postgresBackend } from "./postgres-backend";
 import { NextRequest } from "next/server";
 export class ApiError extends Error {
-    constructor(message: string, public status = 400) {
+    /** Extra machine-readable fields returned with the error (never secrets). */
+    details?: Record<string, unknown>;
+    constructor(message: string, public status = 400, details?: Record<string, unknown>) {
         super(message);
+        this.details = details;
     }
 }
 export const configured = databaseConfigured;
@@ -156,7 +159,7 @@ export function uuid(value: unknown) {
 }
 export function failure(error: unknown) {
     if (error instanceof ApiError)
-        return Response.json({ error: error.message }, { status: error.status, headers: { "Cache-Control": "no-store" } });
+        return Response.json({ error: error.message, ...(error.details || {}) }, { status: error.status, headers: { "Cache-Control": "no-store" } });
     console.error("Zenvio request failed", error instanceof Error ? error.name : "UnknownError");
     return Response.json({ error: "Something went wrong. Please try again." }, { status: 500 });
 }

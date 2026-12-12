@@ -60,7 +60,14 @@ export async function POST(req: NextRequest) {
   try {
     sameOrigin(req);
     const { token } = await adminSession();
-    return Response.json(await adminBilling(token, await body(req)));
+    const result = await adminBilling(token, await body(req));
+    // 202: the local coupon is saved but Stripe synchronization is not confirmed.
+    // The client must not treat this as success.
+    const pending = Boolean(result && typeof result === "object" && "pending" in result && result.pending);
+    return Response.json(result, {
+      status: pending ? 202 : 200,
+      headers: { "Cache-Control": "no-store" },
+    });
   } catch (e) {
     return failure(e);
   }

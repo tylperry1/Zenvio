@@ -6,6 +6,7 @@ import type { BillingSection } from "@/lib/admin-views";
 import type { BillingCatalog } from "@/lib/billing-catalog";
 import type { CatalogSyncReport } from "@/lib/pricing-sync";
 import { money } from "@/lib/billing-types";
+import { couponStatus } from "@/lib/coupon-status";
 import { pricingV4Version } from "@/lib/pricing-v4-catalog.mjs";
 import { formatAllowance } from "@/lib/allowance-display";
 import { planDisplayName } from "@/lib/plan-display";
@@ -152,6 +153,20 @@ function opTone(state: string): "success" | "warning" | "danger" | "neutral" | "
   return "neutral";
 }
 
+const ACTION_LABELS: Record<string, string> = {
+  coupon: "Creating coupon and syncing to Stripe",
+  "coupon-retry": "Retrying Stripe synchronization",
+  "promotion-status": "Updating the Stripe promotion",
+  "addon-sync": "Syncing add-on to Stripe",
+  "addon-sync-all": "Syncing all add-ons to Stripe",
+  "addon-update": "Saving add-on",
+  preview: "Preparing the proration preview",
+  change: "Applying the subscription change",
+  publish: "Publishing the catalog",
+  draft: "Saving the catalog draft",
+  "stripe-reconcile": "Reconciling with Stripe",
+};
+
 export function AdminBillingCenter({ section }: { section: BillingSection }) {
   const params = useSearchParams();
   type CouponRow = {
@@ -170,6 +185,12 @@ export function AdminBillingCenter({ section }: { section: BillingSection }) {
     stripe_coupon_id?: string | null;
     stripe_promotion_code_id?: string | null;
     catalog_targets?: string[];
+    redeem_by?: string | null;
+    sync_attempts?: number;
+    sync_started_at?: string | null;
+    last_sync_attempt_at?: string | null;
+    last_synced_at?: string | null;
+    last_operation_id?: string | null;
     updated_at?: string;
   };
   type AddonRow = {
@@ -207,6 +228,10 @@ export function AdminBillingCenter({ section }: { section: BillingSection }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [pendingAction, setPendingAction] = useState("");
+  const [elapsed, setElapsed] = useState(0);
+  // Blocks a second submit while the first request is open.
+  const inFlight = useRef(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [last, setLast] = useState<Record<string, unknown> | null>(null);
   const [reconciliation, setReconciliation] = useState<{
@@ -269,41 +294,93 @@ export function AdminBillingCenter({ section }: { section: BillingSection }) {
     }
   }
 
+  // Insert or merge a coupon row returned by the API so the catalog updates
+  // without waiting for (or repeating) a full page reload.
+  function upsertCoupon(row: CouponRow | null | undefined) {
+    if (!row?.id) return;
+    setData((d) => {
+      if (!d) return d;
+      const list = d.coupons || [];
+      const index = list.findIndex(
+        (c) => c.id === row.id || (c.code && String(c.code).toLowerCase() === String(row.code).toLowerCase()),
+      );
+      const couponsNext =
+        index >= 0
+          ? list.map((c, i) => (i === index ? { ...c, ...row } : c))
+          : [{ ...row }, ...list];
+      return { ...d, coupons: couponsNext };
+    });
+  }
+
   async function send(input: Record<string, unknown>, retry = false) {
+    // Duplicate-submit guard: a second click or Enter press returns immediately.
+    if (inFlight.current) return undefined;
+    inFlight.current = true;
     if (input.action === "preview") seatsPreviewGen.current += 1;
     const previewGen = seatsPreviewGen.current;
     const request = retry ? input : { ...input, operationId: crypto.randomUUID() };
+    const action = String(input.action);
+    const queue = action.startsWith("coupon") || action.startsWith("addon");
+    const startedAt = Date.now();
     setLast(request);
     setBusy(true);
+    setPendingAction(ACTION_LABELS[action] || "Applying billing change");
+    setElapsed(0);
     setError("");
     setMessage("");
+    const ticker = window.setInterval(
+      () => setElapsed(Math.floor((Date.now() - startedAt) / 1000)),
+      1000,
+    );
+    // The server keeps a 20 s Stripe budget; this cap only stops a dead socket
+    // from pinning the button forever.
+    const controller = new AbortController();
+    const watchdog = window.setTimeout(() => controller.abort(), 100000);
     try {
       const r = await fetch("/api/admin/billing", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(request),
+        signal: controller.signal,
       });
-      const d = await r.json();
-      if (!r.ok) throw Error(d.error);
+      const d = await r.json().catch(() => ({
+        error:
+          "The billing service returned an unreadable response. If you created a coupon, reload the catalog to check its sync status before retrying.",
+      }));
+      // Show the saved row even when Stripe sync failed or is pending.
+      upsertCoupon(d?.couponRow);
+      if (d?.coupon && typeof d.coupon === "object") upsertCoupon(d.coupon);
+      if (!r.ok) throw Error(d?.error || `Billing operation failed (HTTP ${r.status}).`);
       setLast(null);
-      setMessage(d.message || "Billing operation completed.");
-      if (input.action === "preview" && previewGen === seatsPreviewGen.current) {
+      if (d?.pending) {
+        setMessage(d.message || "Coupon saved. Stripe synchronization is pending — retry from the catalog.");
+        if (queue) void load().catch(() => {});
+        return d;
+      }
+      setMessage(d?.message || "Billing operation completed.");
+      if (action === "preview" && previewGen === seatsPreviewGen.current) {
         setPreview({ ...d, id: String(request.operationId), reason: String(request.reason) });
       }
-      await load();
+      if (queue) void load().catch(() => {});
+      else await load();
       return d;
     } catch (e) {
-      setError((e as Error).message);
-      // Refresh after failed coupon sync so Retry sync / legacy controls appear without a full reload.
-      if (String(input.action).startsWith("coupon") || String(input.action).startsWith("addon")) {
-        try {
-          await load();
-        } catch {
-          /* keep original error */
-        }
-      }
+      const aborted = (e as Error).name === "AbortError";
+      setError(
+        aborted
+          ? "The request took too long. The coupon is saved locally if the server accepted it — check the catalog below, then retry sync."
+          : (e as Error).message,
+      );
+      // Refresh after a failed coupon sync so Retry sync / legacy controls appear
+      // without a full page reload. Never blocks the button reset.
+      if (queue) void load().catch(() => {});
+      return undefined;
     } finally {
+      window.clearInterval(ticker);
+      window.clearTimeout(watchdog);
+      inFlight.current = false;
       setBusy(false);
+      setPendingAction("");
     }
   }
 
@@ -317,6 +394,22 @@ export function AdminBillingCenter({ section }: { section: BillingSection }) {
   );
   const recentOps = useMemo(() => data?.operations || [], [data]);
   const failedOps = useMemo(() => data?.operations.filter((o) => o.state === "failed").length || 0, [data]);
+  // Only automatic synchronization progress is polled. Failed rows need an
+  // explicit Retry, so they do not keep the page refreshing.
+  const couponsAwaitingSync = useMemo(
+    () => coupons.filter((c) => c.sync_status === "pending").length,
+    [coupons],
+  );
+
+  // While a coupon is still syncing, poll the catalog so its status updates on
+  // its own. The poll stops as soon as nothing is pending or failed.
+  useEffect(() => {
+    if (!couponsAwaitingSync) return;
+    const timer = window.setInterval(() => {
+      void load().catch(() => {});
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [couponsAwaitingSync]);
 
   useEffect(() => {
     if (!addons.length) return;
@@ -908,9 +1001,18 @@ export function AdminBillingCenter({ section }: { section: BillingSection }) {
               </Field>
               <FormActions>
                 <button type="submit" className="ds-btn primary" disabled={busy}>
-                  Create &amp; sync to Stripe
+                  {busy && pendingAction.startsWith("Creating coupon")
+                    ? `Creating coupon… ${elapsed}s`
+                    : "Create & sync to Stripe"}
                 </button>
               </FormActions>
+              {busy && pendingAction ? (
+                <p className="bc-sync-progress" role="status" aria-live="polite">
+                  {pendingAction}… {elapsed}s elapsed. The coupon is saved before Stripe is called, so
+                  you can retry synchronization from the catalog without reloading
+                  this page.
+                </p>
+              ) : null}
             </form>
           </Panel>
           <Panel title="Coupon catalog" description="Sync status is authoritative. Failed rows were saved locally and can be retried — they never report success without Stripe IDs.">
@@ -932,23 +1034,25 @@ export function AdminBillingCenter({ section }: { section: BillingSection }) {
                         {c.duration_in_months ? ` ${c.duration_in_months}mo` : ""} ·{" "}
                         {(c.catalog_targets || []).join("+") || "v3"}
                       </small>
-                      <Badge
-                        tone={
-                          c.sync_status === "synced"
-                            ? "success"
-                            : c.sync_status === "failed"
-                              ? "danger"
-                              : c.sync_status === "disabled"
-                                ? "neutral"
-                                : "warning"
-                        }
-                        dot
-                      >
-                        {c.sync_status}
+                      <Badge tone={couponStatus(c).tone} dot>
+                        {couponStatus(c).label}
                       </Badge>
                       {c.sync_error ? <small>{c.sync_error}</small> : null}
+                      {c.stripe_coupon_id || c.stripe_promotion_code_id ? (
+                        <small className="bc-stripe-ids">
+                          Stripe coupon <code>{c.stripe_coupon_id || "—"}</code> · promotion code{" "}
+                          <code>{c.stripe_promotion_code_id || "—"}</code>
+                        </small>
+                      ) : null}
+                      {(c.sync_attempts || 0) > 0 ? (
+                        <small>
+                          Sync attempts: {c.sync_attempts}
+                          {c.last_sync_attempt_at ? ` · last ${relativeTime(c.last_sync_attempt_at)}` : ""}
+                          {c.last_synced_at ? ` · synced ${relativeTime(c.last_synced_at)}` : ""}
+                        </small>
+                      ) : null}
                     </div>
-                    {c.sync_status === "failed" || c.sync_status === "pending" ? (
+                    {couponStatus(c).retryable ? (
                       <button
                         type="button"
                         className="ds-btn sm"
@@ -964,7 +1068,7 @@ export function AdminBillingCenter({ section }: { section: BillingSection }) {
                         Retry sync
                       </button>
                     ) : null}
-                    {c.stripe_promotion_code_id ? (
+                    {c.stripe_promotion_code_id && couponStatus(c).key !== "expired" ? (
                       <>
                         <button
                           type="button"
