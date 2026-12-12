@@ -159,6 +159,11 @@ Do not add a dependency unless the project already has an equivalent need. Prefe
 
 ## 5. Run, build and verify
 
+> **Branch rules.** `main` requires a pull request and the `verify` and `legacy-fixtures`
+> checks from `.github/workflows/upgrade-validation.yml`. Admin bypass is off, so a direct
+> push to `main` is refused (`GH006`). Push a branch, open a pull request, wait for both
+> checks, then merge.
+
 ```bash
 npm install
 cp .env.example .env.local     # fill DATABASE_URL, BETTER_AUTH_SECRET, BETTER_AUTH_URL, NEXT_PUBLIC_APP_URL
