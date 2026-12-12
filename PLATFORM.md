@@ -1,10 +1,10 @@
 # Zenvio — Platform Master Document
 
-**Document version:** 1.0
+**Document version:** 1.1
 **Date:** 12 December 2026
 **Repository:** `tylperry1/Zenvio` (branch `main`)
 **Production:** https://gozenvio.com (Vercel project `zenvio`)
-**Last audited commit in this repository:** `8195503` (11 December 2026)
+**Last audited commit in this repository:** `ad9d442` (12 December 2026)
 **Audience:** humans and AI models that work on this platform together.
 
 > This is the single entry document. It explains what the platform is, what it does, how it is built, what works, what does not, and how to change it safely. Every statement here comes from the repository at the commit above. Where a feature is built but not proven live, the document says so. Do not upgrade a status without evidence.
@@ -197,7 +197,7 @@ src/lib/hq/               HQ registry, policy, runtime, tools, gateway, legal, r
 src/app/design-system.css Design tokens and ds components
 src/app/theme.css         Brand colors (cobalt, midnight) and seasonal themes
 postgres/migrations/      122 SQL files, applied in filename order
-tests/                    133 test files (unit, integration, browser)
+tests/                    132 test files (unit, integration, browser); 3 helpers in tests/support/
 scripts/                  Migration runner, billing sync, marketing capture, PDF worker
 docs/                     Feature and launch documents
 internal/                 Internal audits and route inventories
@@ -211,6 +211,7 @@ Important single-source files:
 | Prices, limits, allowances, add-ons, Stripe product ids | `src/lib/pricing-catalog.mjs` |
 | Feature-to-plan matrix and enforcement type | `src/lib/feature-matrix.mjs` |
 | Customer navigation model | `src/lib/customer-nav.ts` |
+| Remembered sidebar groups | `src/lib/nav-preferences.ts` |
 | Admin sections and delegated permissions | `src/lib/admin-sections.ts` |
 | Scheduling maths | `src/lib/scheduling.mjs` |
 | Recurrence rules | `src/lib/recurrence.mjs` |
@@ -486,7 +487,8 @@ Each row names the status, the surface, and the gate or gap. This is the section
 | Metering and limits | Verified (automated) | Daily requests, monthly tokens, per-account overrides. |
 | HQ directors | Implemented, unverified live | Exactly five, fixed by schema. |
 | HQ durable execution | Implemented, unverified live | Leases, retries, pause, emergency stop. |
-| HQ free AI gateway | Verified (guards) | Spend ceiling $0; Gemini/Groq only; no paid fallback. |
+| HQ free AI gateway | Verified (guards) | Spend ceiling $0; Gemini/Groq only; no paid fallback. Groq default is `openai/gpt-oss-120b`. |
+| HQ provider models | Implemented | Admins add, activate and test models per provider (migration 117). One test button per model. |
 | HQ legal monitor | Implemented, unverified live | Nine sources, hash change detection, human review. |
 | Embedded video (Daily) | Implemented, gated | No embedded player; join URL only. |
 | Video usage ingestion | Implemented, gated | `DAILY_WEBHOOK_HMAC`; estimates, not invoices. |
@@ -530,7 +532,7 @@ Each row names the status, the surface, and the gate or gap. This is the section
 /p/[slug]             /c/inactive            /cancel                /reschedule
 /waitlist-offer       /class-cancel          /classes/[id]          /shop/[host]
 /gift-card            /purchase/complete     /marketplace           /marketplace/orders
-/marketplace/p/[id]   /marketplace/studio/[id]                     /request/[host]
+/marketplace/p/[id]   /marketplace/studio/[id]   /marketplace/order   /request/[host]
 /portal/[token]       /sign/envelope         /team/accept
 ```
 
@@ -552,9 +554,9 @@ Each row names the status, the surface, and the gate or gap. This is the section
 
 ```
 /admin                /admin/analytics       /admin/assistant      /admin/billing
-/admin/branding/seasonal                     /admin/compliance     /admin/early-access
+/admin/branding/seasonal                     /admin/compliance
 /admin/economics      /admin/email-preview   /admin/entitlements   /admin/feedback
-/admin/financial-intelligence                /admin/gelato         /admin/launch
+/admin/financial-intelligence                /admin/launch
 /admin/marketplace-tools                     /admin/nfc            /admin/operations
 /admin/preview        /admin/privacy         /admin/setup          /admin/smarty
 /admin/suppliers      /admin/support         /admin/support-ops    /admin/support-ops/popout
@@ -574,12 +576,13 @@ Each row names the status, the surface, and the gate or gap. This is the section
 
 ### 11.5 Redirect-only routes
 
-These are `route.ts` handlers, not pages. Do not count them as pages.
+These routes send the visitor elsewhere. They are not standalone pages.
 
-| Route | Purpose |
-|---|---|
-| `/c/[token]` | Stable physical-card redirect to the live digital profile. |
-| `/l/[slug]` | Tracked marketing link redirect with recorded click. |
+| Route | File | Purpose |
+|---|---|---|
+| `/c/[token]` | `route.ts` | Stable physical-card redirect to the live digital profile. |
+| `/l/[slug]` | `route.ts` | Tracked marketing link redirect with recorded click. |
+| `/early-access` | `page.tsx` | Retired interest list. Permanent redirect to `/sign-up`. |
 
 ---
 
@@ -600,7 +603,7 @@ These are `route.ts` handlers, not pages. Do not count them as pages.
 | AI | `/api/assistant`, `/api/assistant/chat`, `/api/assistant/actions`, `/api/hq` |
 | Identity | `/api/nfc`, `/api/smart-profiles`, `/api/profile-design`, `/api/profile/photo` |
 | Marketplace | `/api/marketplace`, `/api/marketplace/orders`, `/api/marketplace/artwork`, `/api/marketplace/image`, `/api/marketplace/webhook` |
-| Admin | `/api/admin`, `/api/admin/*` (53 routes), `/api/admin/launch/*` |
+| Admin | `/api/admin`, `/api/admin/*` (52 route files in total), `/api/admin/launch/*` |
 | Jobs | `/api/jobs` (`?hq=1` drains HQ), `/api/cron/*` |
 | Files | `/api/files`, `/api/uploads`, `/api/intake`, `/api/portal/[token]`, `/api/portal/links` |
 | Analytics | `/api/analytics/*` (`/l/[slug]` is a redirect route outside `/api`) |
@@ -887,6 +890,10 @@ Newest first. Add one row per merged change that alters behaviour, routes, schem
 
 | Date | Area | Change | Evidence | Status |
 |---|---|---|---|---|
+| 2026-12-12 | Tests | Disposable integration fixtures so pull requests can pass | PR #116, author report | Implemented |
+| 2026-12-12 | HQ | Admin-managed provider models (migration 117); on-demand director reply (migration 118) | Build, mocked provider tests | Implemented, unverified live |
+| 2026-12-12 | Navigation | Collapsible sidebar groups; choice kept in a cookie (`src/lib/nav-preferences.ts`) | Build, source | Implemented |
+| 2026-12-12 | Marketing | Public landing page rebuilt; early access retired, `/early-access` redirects to `/sign-up`; waitlist backend and `/admin/early-access` removed | Source, tests | Implemented |
 | 2026-12-11 | Marketing | Repeatable screenshot system; compressed copies stored in the repo | Build, scripts | Implemented |
 | 2026-12-10 | Marketing | Screenshot pipeline and capture scripts | Build | Implemented |
 | 2026-12-06 | Analytics | Fixed Analytics Center crash on render | Build, browser | Fixed |
