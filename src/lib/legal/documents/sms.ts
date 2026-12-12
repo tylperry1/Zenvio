@@ -12,7 +12,7 @@ import type { LegalDocument } from "../types";
  * - src/lib/launch/sms-outbox.ts: sends require matching scope consent; reminder
  *   body includes "Reply STOP to opt out".
  * - src/lib/sms.ts: Telnyx transport; Twilio adapter is legacy and disabled.
- * - src/api/early-access/route.ts: explicit, required marketing consent checkbox.
+ * - The retired interest-list form required an explicit marketing consent checkbox.
  * - src/lib/mail.ts and transactional senders: no automated unsubscribe link.
  */
 export const smsTerms: LegalDocument = {
@@ -166,7 +166,7 @@ export const smsTerms: LegalDocument = {
 // 1. HELP auto-reply is not implemented. The inbound Telnyx handler records the
 //    message but sends no response; add a compliant HELP reply (business name,
 //    message types, frequency, "Reply STOP to opt out", support contact).
-// 2. Launch/early-access emails have no one-click unsubscribe link or
-//    List-Unsubscribe header; both are expected for bulk commercial email.
+// 2. The interest-list emails that were sent have no one-click unsubscribe link
+//    or List-Unsubscribe header; both are expected for bulk commercial email.
 // 3. Consent evidence is free text; a structured record of the exact consent
 //    language shown at collection would be stronger evidence.

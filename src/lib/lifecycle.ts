@@ -20,7 +20,6 @@ export async function queueDelivery(
   db: PoolClient,
   input: {
     user: string | null;
-    earlyAccess?: string;
     kind: string;
     key: string;
     to: string;
@@ -69,7 +68,7 @@ export async function queueDelivery(
     }
   }
   await db.query(
-    `INSERT INTO private.delivery_jobs(user_id,kind,dedupe_key,recipient,subject,payload_ciphertext,run_at,expires_at,booking_id,booking_revision,envelope_id,recipient_id,document_id,early_access_id,calendar_ciphertext) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT(dedupe_key) DO NOTHING`,
+    `INSERT INTO private.delivery_jobs(user_id,kind,dedupe_key,recipient,subject,payload_ciphertext,run_at,expires_at,booking_id,booking_revision,envelope_id,recipient_id,document_id,calendar_ciphertext) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(dedupe_key) DO NOTHING`,
     [
       input.user,
       input.kind,
@@ -84,7 +83,6 @@ export async function queueDelivery(
       input.envelope || null,
       input.recipient || null,
       input.document || null,
-      input.earlyAccess || null,
       calendar,
     ],
   );
@@ -298,7 +296,7 @@ export async function materializeReminders(user?: string) {
     db.release();
   }
 }
-export async function drainDeliveries(user?: string, limit = 10, earlyAccess?: string) {
+export async function drainDeliveries(user?: string, limit = 10) {
   const [key, from, bookingFrom] = await Promise.all([
     integrationValue("RESEND_API_KEY"),
     integrationValue("AUTH_EMAIL_FROM"),
@@ -311,8 +309,8 @@ export async function drainDeliveries(user?: string, limit = 10, earlyAccess?: s
     const db = await getPool().connect();
     try {
       const { rows } = await db.query(
-        `SELECT * FROM private.delivery_jobs WHERE status='queued' AND run_at<=now() ${user ? "AND user_id=$1" : earlyAccess ? "AND early_access_id=$1" : ""} ORDER BY run_at LIMIT 1`,
-        user ? [user] : earlyAccess ? [earlyAccess] : [],
+        `SELECT * FROM private.delivery_jobs WHERE status='queued' AND run_at<=now() ${user ? "AND user_id=$1" : ""} ORDER BY run_at LIMIT 1`,
+        user ? [user] : [],
       );
       const j = rows[0];
       if (!j) break;
@@ -345,11 +343,6 @@ export async function drainDeliveries(user?: string, limit = 10, earlyAccess?: s
         "SELECT 1 FROM private.team_invites WHERE id=$1 AND email=$2 AND accepted_at IS NULL AND expires_at>now() FOR SHARE",
         [j.dedupe_key.slice("team-invite:".length), j.recipient],
       )).rowCount;
-      let earlyAccessExists = true;
-      if (j.early_access_id)
-        earlyAccessExists = !!(await db.query(
-          "SELECT id FROM private.early_access_signups WHERE id=$1 FOR SHARE", [j.early_access_id],
-        )).rowCount;
       const lockedJob = (
         await db.query(
           "SELECT * FROM private.delivery_jobs WHERE id=$1 AND status='queued' AND run_at<=now() FOR UPDATE SKIP LOCKED",
@@ -366,9 +359,7 @@ export async function drainDeliveries(user?: string, limit = 10, earlyAccess?: s
         sender: j.sender || lockedJob.sender,
       });
       let valid =
-        teamInviteValid &&
-        earlyAccessExists &&
-        new Date(j.expires_at).getTime() > Date.now();
+        teamInviteValid && new Date(j.expires_at).getTime() > Date.now();
       if (j.booking_id) {
         const b = (
           await db.query(
