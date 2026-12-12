@@ -1,0 +1,123 @@
+name: Hydration diagnostic
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dev-detail:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: isolated-fixture-password
+          POSTGRES_DB: zenvio_upgrade_fixture
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:isolated-fixture-password@localhost:5432/zenvio_upgrade_fixture
+      TEST_DATABASE_URL: postgresql://postgres:isolated-fixture-password@localhost:5432/zenvio_upgrade_fixture
+      BETTER_AUTH_SECRET: isolated-upgrade-secret-12345678901234567890
+      BETTER_AUTH_URL: http://localhost:3100
+      NEXT_PUBLIC_APP_URL: http://localhost:3100
+      TEST_APP_URL: http://localhost:3100
+      MASTER_ADMIN_EMAIL: owner@example.com
+      MASTER_ADMIN_SETUP_TOKEN: isolated-upgrade-owner-token-123456789
+      TEST_OWNER_TOKEN: isolated-upgrade-owner-token-123456789
+      INTEGRATION_ENCRYPTION_KEY: isolated-upgrade-encryption-secret-123456789
+      WAITLIST_OFFERS_ENABLED: "true"
+      TEST_REAL_POSTGRES: "true"
+      ZENVIO_ISOLATED_FIXTURES: "true"
+      CRON_SECRET: isolated-upgrade-job-runner-secret
+      ANTHROPIC_BASE_URL: http://127.0.0.1:4010
+      ANTHROPIC_API_KEY: isolated-mock-model-key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/upgrade-migrations.integration.mjs
+      - name: Start development server
+        run: |
+          npm run dev -- --hostname localhost --port 3100 > /tmp/zenvio-dev.log 2>&1 &
+          for n in $(seq 1 240); do
+            if curl -fsS http://localhost:3100/sign-in > /dev/null; then
+              echo "development server ready after ${n}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "development server failed to become ready" >&2
+          tail -n 200 /tmp/zenvio-dev.log >&2 || true
+          exit 1
+      - run: REPEAT=2 node tests/hydration-diagnose.mjs
+      - name: Development server log
+        if: always()
+        run: tail -n 200 /tmp/zenvio-dev.log
+
+  prod-stress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: isolated-fixture-password
+          POSTGRES_DB: zenvio_upgrade_fixture
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:isolated-fixture-password@localhost:5432/zenvio_upgrade_fixture
+      TEST_DATABASE_URL: postgresql://postgres:isolated-fixture-password@localhost:5432/zenvio_upgrade_fixture
+      BETTER_AUTH_SECRET: isolated-upgrade-secret-12345678901234567890
+      BETTER_AUTH_URL: http://localhost:3100
+      NEXT_PUBLIC_APP_URL: http://localhost:3100
+      TEST_APP_URL: http://localhost:3100
+      MASTER_ADMIN_EMAIL: owner@example.com
+      MASTER_ADMIN_SETUP_TOKEN: isolated-upgrade-owner-token-123456789
+      TEST_OWNER_TOKEN: isolated-upgrade-owner-token-123456789
+      INTEGRATION_ENCRYPTION_KEY: isolated-upgrade-encryption-secret-123456789
+      WAITLIST_OFFERS_ENABLED: "true"
+      TEST_REAL_POSTGRES: "true"
+      ZENVIO_ISOLATED_FIXTURES: "true"
+      CRON_SECRET: isolated-upgrade-job-runner-secret
+      ANTHROPIC_BASE_URL: http://127.0.0.1:4010
+      ANTHROPIC_API_KEY: isolated-mock-model-key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/upgrade-migrations.integration.mjs
+      - run: npm run build
+      - name: Start production server
+        run: |
+          npm start -- --hostname localhost --port 3100 > /tmp/zenvio-prod.log 2>&1 &
+          for n in $(seq 1 90); do
+            if curl -fsS http://localhost:3100/sign-in > /dev/null \
+              && code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3100/api/envelopes) \
+              && [ "$code" = "401" ]; then
+              echo "production server ready after ${n}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "production server failed to become ready" >&2
+          tail -n 200 /tmp/zenvio-prod.log >&2 || true
+          exit 1
+      - run: REPEAT=6 node tests/hydration-diagnose.mjs
+      - name: Production server log
+        if: always()
+        run: tail -n 120 /tmp/zenvio-prod.log
