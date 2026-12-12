@@ -63,13 +63,14 @@ export function ProvidersView({
     setCatalog(data.models || []);
   }, [data.models]);
 
-  async function runProbe(provider: "gemini" | "groq", model?: string) {
-    const key = model ? `${provider}:${model}` : provider;
+  // One probe per model. The catalog below owns the only test buttons.
+  async function runProbe(provider: "gemini" | "groq", model: string) {
+    const key = `${provider}:${model}`;
     await action.run(key, async () => {
       const response = await hqPost<{ result: ProviderProbe }>({
         action: "provider-test",
         provider,
-        ...(model ? { model } : {}),
+        model,
       });
       setProbes((current) => ({ ...current, [key]: response.result }));
       const result = response.result;
@@ -148,18 +149,20 @@ export function ProvidersView({
                 <th>Routed model</th>
                 <th>Today</th>
                 <th>Quota state</th>
-                <th>Live check</th>
+                <th>Routed model check</th>
               </tr>
             </thead>
             <tbody>
               {gateway.providers.map((provider) => {
-                const probe = probes[provider.provider];
                 const scheduled =
                   settings.provider_primary === provider.provider
                     ? settings.model_primary
                     : settings.provider_secondary === provider.provider
                       ? settings.model_secondary
                       : null;
+                const routedProbe = scheduled
+                  ? probes[`${provider.provider}:${scheduled}`]
+                  : undefined;
                 return (
                   <tr key={provider.provider}>
                     <td>
@@ -197,19 +200,17 @@ export function ProvidersView({
                       )}
                     </td>
                     <td>
-                      <button
-                        type="button"
-                        className="hq-button subtle"
-                        disabled={action.pending === provider.provider}
-                        onClick={() => void runProbe(provider.provider)}
-                      >
-                        {action.pending === provider.provider ? "Testing…" : "Test connection"}
-                      </button>
-                      {probe && (
+                      {routedProbe ? (
+                        <span
+                          className={routedProbe.ok ? "hq-cell-note" : "hq-cell-danger"}
+                        >
+                          {routedProbe.ok
+                            ? `Verified · ${routedProbe.model} · ${routedProbe.latencyMs} ms`
+                            : `Failed · ${routedProbe.kind || routedProbe.reason || "error"}`}
+                        </span>
+                      ) : (
                         <span className="hq-cell-note">
-                          {probe.ok
-                            ? `Verified · ${probe.model} · ${probe.latencyMs} ms`
-                            : `Failed · ${probe.kind || probe.reason || "error"}`}
+                          {scheduled ? "Not tested — use the catalog below" : "No model routed"}
                         </span>
                       )}
                     </td>

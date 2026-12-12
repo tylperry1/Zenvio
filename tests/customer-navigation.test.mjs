@@ -213,7 +213,9 @@ test("public navigation is consistent, real and free of duplicate actions", () =
   for (const file of ["src/app/features/page.tsx", "src/app/about/page.tsx"]) assert.ok(fs.existsSync(file), file);
   const home = fs.readFileSync("src/app/page.tsx", "utf8");
   assert.match(home, /<PublicSiteHeader \/>/);
-  assert.match(home, /<PublicSiteFooter \/>/);
+  // The landing page renders the shared footer with a variant prop, so the
+  // contract is "exactly one shared footer", not one literal tag shape.
+  assert.equal((home.match(/<PublicSiteFooter\b/g) || []).length, 1);
   assert.doesNotMatch(home, /mk-desktop-nav|mk-mobile-menu/);
   for (const page of ["src/app/pricing/page.tsx", "src/app/help/page.tsx", "src/app/contact/page.tsx"]) {
     assert.match(fs.readFileSync(page, "utf8"), /<PublicSiteHeader \/>/, page);

@@ -404,7 +404,9 @@ test("the provider probe is CEO-gated, free-only and reports real telemetry", ()
   assert.doesNotMatch(probe, /anthropic/);
 
   const view = read("src/components/hq/providers-view.tsx");
-  assert.match(view, /Test connection/);
+  // Exactly one test control: the per-model button in the catalog.
+  assert.doesNotMatch(view, /Test connection/);
+  assert.equal((view.match(/"Testing…" : "Test"/g) || []).length, 1);
   assert.match(view, /action: "provider-test"/);
   assert.match(view, /latencyMs/);
 });
