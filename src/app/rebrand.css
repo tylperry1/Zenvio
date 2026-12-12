@@ -39,25 +39,10 @@ body .shell-sidebar { background: linear-gradient(165deg,var(--surface-navigatio
 body .shell-sidebar-head { padding: 0 22px; border-bottom: 1px solid #ffffff0d; }
 body .shell-logo img { height: 31px; }
 body .shell-nav { padding: 16px 12px; scrollbar-color: #3c496a transparent; scrollbar-width: thin; }
-body .shell-nav-group + .shell-nav-group { margin-top: 13px; }
-body .shell-nav-group > p { color: #a8b6d4; font-size: 10px; letter-spacing: .11em; }
-body .shell-nav-group a { color: #dce4fa; min-height: 39px; border: 1px solid transparent; font-size: 13px; gap: 11px; padding: 9px 12px; }
-body .shell-nav-group a svg { color: #b6c3e1; }
-body .shell-nav-group a:hover { color: #fff; background: #ffffff0b; }
-body .shell-nav-group a.active { color: #fff; background: linear-gradient(115deg,#365cff,#2346ba); border-color: #748fff55; box-shadow: inset 0 1px 0 #ffffff22,0 3px 12px #00000010; }
-body .shell-nav-group a.active svg { color: #fff; }
-body .shell-nav-group[data-group=Growth] { border-block: 1px solid #ffffff16; padding-block: 12px; }
-body .shell-nav-group[data-group=Growth] > p { color: #dce5ff; font-size: 12px; text-transform: none; letter-spacing: 0; font-weight: 700; }
-body .shell-nav-group[data-group=Growth] a { margin-left: 9px; padding-left: 13px; position: relative; }
-body .shell-nav-group[data-group=Growth] a::before { content:""; position:absolute; left:-5px; top:-3px; bottom:-3px; width:1px; background:#ffffff19; }
-body .shell-sidebar-foot { border-color: #ffffff16; padding: 14px; }
-body .shell-admin-link { background: #ffffff09; color: #dce5ff; border: 1px solid #ffffff17; }
+body .shell-sidebar-foot { border-color: #ffffff16; }
+body .shell-admin-link { margin-top: 4px; background: #ffffff09; color: #dce5ff; border: 1px solid #ffffff17; }
 body .shell-upgrade { background: linear-gradient(135deg,#253268,#253cb1); border: 1px solid #738aff66; color: white; }
 body .shell-upgrade p { color: #d5ddf5; }
-body .shell-help { display:grid; gap:10px; margin-bottom:12px; padding:16px; background:#ffffff07; border:1px solid #ffffff22; border-radius:12px; }
-body .shell-help b { display:flex; align-items:center; gap:8px; font-size:13px; }
-body .shell-help p { margin:0; color:#bfcbe6; font-size:12px; line-height:1.6; }
-body .shell-help a { padding:9px 12px; background:linear-gradient(135deg,var(--brand-cobalt),#174aff); border-radius:8px; font-size:12px; color:white; text-align:center; }
 body .shell-topbar { background: color-mix(in srgb, var(--surface-card) 93%, transparent); border-color: var(--border); padding-inline: 26px; gap: 18px; color: var(--text-primary); }
 body .shell-search { border: 1px solid var(--border-strong); background: var(--surface-inset); border-radius: 10px; min-width: 235px; color: var(--text-muted); }
 body .shell-avatar { background: linear-gradient(135deg,#327aff,#8058ff); width: 35px; height: 35px; box-shadow: inset 0 1px 2px #ffffff45; }
@@ -143,7 +128,6 @@ body main.legal-page { color:var(--text-primary); }
   body .ds-root.ds-root .ds-btn { height:auto; min-height:42px; }
   body .page-header-actions { width:100%; }
   body .page-header-actions>* { flex:1 1 auto; }
-  body .shell-help { padding:13px; }
 }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { scroll-behavior:auto !important; transition-duration:.01ms !important; animation-duration:.01ms !important; } }
 /* Growth follows the approved editorial dashboard composition, using only live report data. */
@@ -162,7 +146,6 @@ body :is(.vc-page,.market-public){background:radial-gradient(ellipse at 80% 0%,v
 body .hc-page{max-width:1120px;margin:auto;padding:30px 24px 70px;color:var(--text-primary)}body .hc-header{padding:32px 0 28px;border-bottom:1px solid var(--border);margin-bottom:32px}body .hc-header h1{font-size:42px;margin:20px 0 12px;color:var(--text-primary)}body .hc-header p{color:var(--text-secondary)}body .hc-search{display:flex;align-items:flex-end;gap:10px;max-width:760px}body .hc-search label{flex:1}body .hc-articles{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:28px}body .hc-articles article{border:1px solid var(--border);border-radius:15px;background:var(--surface-card);padding:23px;box-shadow:var(--shadow);color:var(--text-primary)}body .hc-articles article>svg{color:var(--brand-cobalt);background:var(--accent-soft);border-radius:11px;padding:10px;width:43px;height:43px;margin-bottom:18px}body .hc-articles h2{font-size:18px;color:var(--text-primary)}body .hc-articles p{font-size:13px;color:var(--text-secondary);margin:0}
 @media(max-width:1350px){.zg-top-grid{grid-template-columns:minmax(0,1.7fr) minmax(210px,1fr)}.zg-card-promo{grid-column:1/-1;min-height:220px;justify-content:center;gap:35px}.zg-mini-card{height:180px;width:100px}.zg-card-promo>div:last-child{max-width:480px}.zg-bottom-grid{grid-template-columns:1fr 1fr}.zg-bottom-grid>.ds-panel:last-child{grid-column:1/-1}.zg-rating-bars{max-width:500px}}
 @media(max-width:760px){.zg-top-grid,.zg-bottom-grid{grid-template-columns:1fr}.zg-card-promo,.zg-bottom-grid>.ds-panel:last-child{grid-column:auto}.zg-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.zg-card-promo{gap:25px;padding:22px}.zg-card-promo h2{font-size:24px}.zg-followups small{font-size:12px}.zg-performance figcaption{font-size:10px;gap:15px}body .auth-main{padding:24px 16px}body .auth-box{padding:24px 20px}body .auth-layout-invite{display:block}body .auth-layout-invite .auth-invite-story{min-height:auto;padding:28px 24px}body .hc-articles{grid-template-columns:1fr}body .hc-header h1{font-size:31px}body .hc-page{padding:22px 16px 60px}body .hc-search{flex-wrap:wrap}body .hc-search .ds-btn{flex:1}body .bp-designed,body .sc-public-designed{padding:0 10px;margin-top:14px}}
-body .shell-nav-group>summary{color:#a7b8dc;font-size:11px;font-weight:600;letter-spacing:.035em;padding:9px 10px}
 body .shell-growth-links{margin:5px 0 10px 17px;padding-left:10px;border-left:1px solid #ffffff1e}
 body .shell-growth-links .growth-navigation{display:block;position:static;border:0;box-shadow:none;background:transparent;padding:0;margin:0;color:#dce5ff}
 body .shell-growth-links .growth-brand{display:none}

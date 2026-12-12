@@ -12,7 +12,9 @@ import { ThemeControl, ThemeProvider } from "./theme-control";
 import { RouteLoading } from "./route-loading";
 import {
   extraCrumbLabels,
+  isGroupOpen,
   mobileNavItems,
+  navGroupIdFor,
   navGroupLabel,
   navHref,
   navItemLabel,
@@ -23,6 +25,9 @@ import {
   type CustomerNavItem,
   type CustomerRole,
 } from "@/lib/customer-nav";
+import { saveNavGroupState, type NavGroupState } from "@/lib/nav-preferences";
+
+type VisibleGroup = ReturnType<typeof visibleNavGroups>[number];
 
 type ShellAccess = {
   demo: boolean;
@@ -60,11 +65,71 @@ function navItem(item: CustomerNavItem, access: ShellAccess, current: string, on
   );
 }
 
+/**
+ * One disclosure component for every navigation group.
+ *
+ * The panel stays mounted so the height can animate; when it is closed the
+ * links are inert, so keyboard and screen-reader users never reach a hidden
+ * destination. The heading is a button, never a link, so it can not read as
+ * the active page.
+ */
+function NavGroup({
+  group,
+  access,
+  current,
+  open,
+  onToggle,
+  onNavigate,
+}: {
+  group: VisibleGroup;
+  access: ShellAccess;
+  current: string;
+  open: boolean;
+  onToggle: (next: boolean) => void;
+  onNavigate?: () => void;
+}) {
+  const panel = `nav-group-${group.id}`;
+  return (
+    <section className="shell-nav-group" data-group={group.label} data-open={open ? "true" : "false"}>
+      <button
+        type="button"
+        className="shell-nav-heading"
+        id={`${panel}-heading`}
+        aria-expanded={open}
+        aria-controls={panel}
+        onClick={() => onToggle(!open)}
+      >
+        <span>{group.label}</span>
+        <Icon name="chevronDown" size={14} />
+      </button>
+      <div
+        className="shell-nav-items"
+        id={panel}
+        role="group"
+        aria-labelledby={`${panel}-heading`}
+        inert={!open || undefined}
+      >
+        <div className="shell-nav-items-inner">
+          {group.items.map((item) => navItem(item, access, current, onNavigate))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function Navigation({
   access,
+  savedGroups,
+  sessionGroups,
+  onToggleGroup,
+  onActiveGroup,
   onNavigate,
 }: {
   access: ShellAccess;
+  savedGroups: NavGroupState;
+  sessionGroups: NavGroupState;
+  onToggleGroup: (id: string, next: boolean) => void;
+  onActiveGroup: (id: string) => void;
   onNavigate: () => void;
 }) {
   const pathname = usePathname();
@@ -73,37 +138,26 @@ function Navigation({
     demo: access.demo,
     section: params.get("section"),
   });
+  const groups = visibleNavGroups(navContext(access));
+  // The group that holds the current page is always reachable: a direct visit
+  // to a nested route opens its parent without opening anything else.
+  useEffect(() => {
+    const owner = navGroupIdFor(current);
+    if (owner) onActiveGroup(owner);
+  }, [current]);
   return (
     <>
-      {visibleNavGroups(navContext(access)).map((group) => {
-        const links = group.items.map((item) => navItem(item, access, current, onNavigate));
-        // Workspace and Account stay open: they are where customers start and
-        // finish. Business and Connected disclose on demand so the rail stays
-        // short instead of becoming a twenty-row list.
-        if (!group.collapsed) {
-          return (
-            <section className="shell-nav-group" data-group={group.label} key={group.id} aria-label={group.label}>
-              <p>{group.label}</p>
-              {links}
-            </section>
-          );
-        }
-        const containsCurrent = group.items.some((item) => item.id === current);
-        return (
-          <details
-            className="shell-nav-group shell-nav-disclosure"
-            data-group={group.label}
-            key={group.id}
-            open={containsCurrent || undefined}
-          >
-            <summary>
-              {group.label}
-              <Icon name="chevronDown" size={13} />
-            </summary>
-            {links}
-          </details>
-        );
-      })}
+      {groups.map((group) => (
+        <NavGroup
+          key={group.id}
+          group={group}
+          access={access}
+          current={current}
+          open={isGroupOpen(group, current, { session: sessionGroups, saved: savedGroups })}
+          onToggle={(next) => onToggleGroup(group.id, next)}
+          onNavigate={onNavigate}
+        />
+      ))}
     </>
   );
 }
@@ -210,10 +264,16 @@ function MobileBar({
 function MobileMore({
   access,
   open,
+  savedGroups,
+  sessionGroups,
+  onToggleGroup,
   onClose,
 }: {
   access: ShellAccess;
   open: boolean;
+  savedGroups: NavGroupState;
+  sessionGroups: NavGroupState;
+  onToggleGroup: (id: string, next: boolean) => void;
   onClose: () => void;
 }) {
   const pathname = usePathname();
@@ -260,11 +320,18 @@ function MobileMore({
               items: group.items.filter((item) => !primary.some((thumb) => thumb.id === item.id)),
             }))
             .filter((group) => group.items.length > 0)
+            // The drawer uses the same disclosure component as the rail, so the
+            // hierarchy, the chevron and the expanded state can not drift apart.
             .map((group) => (
-              <section key={group.id} aria-label={group.label}>
-                <p>{group.label}</p>
-                {group.items.map((item) => navItem(item, access, current, onClose))}
-              </section>
+              <NavGroup
+                key={group.id}
+                group={group}
+                access={access}
+                current={current}
+                open={isGroupOpen(group, current, { session: sessionGroups, saved: savedGroups })}
+                onToggle={(next) => onToggleGroup(group.id, next)}
+                onNavigate={onClose}
+              />
             ))}
           <section aria-label="Help and account">
             <p>Help</p>
@@ -363,6 +430,7 @@ export function AppShell({
   marketplace = false,
   role = null,
   features = {},
+  navState = {},
   children,
 }: {
   user: { name: string; email: string } | null;
@@ -372,12 +440,29 @@ export function AppShell({
   marketplace?: boolean;
   role?: CustomerRole | null;
   features?: Partial<Record<CustomerFeature, boolean>>;
+  /** Group choices from the previous visit, read from the cookie on the server. */
+  navState?: NavGroupState;
   children: ReactNode;
 }) {
   // Digital Identity owns the /app/identity/* digital-identity hub; the sidebar
   // exposes it once, under Business, and the page's own tabs handle the rest.
   const access: ShellAccess = { demo, trade: jobs, marketplace, role, features, admin };
   const routePath = usePathname();
+  // Saved choices paint on the first frame; session choices keep a group open
+  // for the rest of the visit even when the customer leaves that group.
+  const [savedGroups, setSavedGroups] = useState<Record<string, boolean>>(navState);
+  const [sessionGroups, setSessionGroups] = useState<Record<string, boolean>>({});
+  function toggleGroup(id: string, next: boolean) {
+    setSessionGroups((state) => ({ ...state, [id]: next }));
+    setSavedGroups((state) => {
+      const merged = { ...state, [id]: next };
+      saveNavGroupState(merged as NavGroupState);
+      return merged;
+    });
+  }
+  function openActiveGroup(id: string) {
+    setSessionGroups((state) => (state[id] ? state : { ...state, [id]: true }));
+  }
   const [open, setOpen] = useState(false);
   const [more, setMore] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -488,11 +573,23 @@ export function AppShell({
         </div>
         <nav className="shell-nav">
           <Suspense fallback={<RouteLoading compact label="Loading navigation…" />}>
-            <Navigation access={access} onNavigate={() => setOpen(false)} />
+            <Navigation
+              access={access}
+              savedGroups={savedGroups}
+              sessionGroups={sessionGroups}
+              onToggleGroup={toggleGroup}
+              onActiveGroup={openActiveGroup}
+              onNavigate={() => setOpen(false)}
+            />
           </Suspense>
         </nav>
         <div className="shell-sidebar-foot">
-          {!demo && <div className="shell-help"><b><Icon name="message" size={17}/> Need a hand?</b><p>Help from the Zenvio team, right in your workspace.</p><Link href="/app/support">Open support</Link></div>}
+          {!demo && (
+            <Link href="/app/support" className="shell-help">
+              <Icon name="message" size={16} />
+              <span>Support</span>
+            </Link>
+          )}
           {admin && !demo && (
             <Link href="/admin" className="shell-admin-link">
               <Icon name="shield" size={16} />
@@ -628,7 +725,14 @@ export function AppShell({
         </Suspense>
       </div>
       <Suspense fallback={null}>
-        <MobileMore access={access} open={more} onClose={() => setMore(false)} />
+        <MobileMore
+          access={access}
+          open={more}
+          savedGroups={savedGroups}
+          sessionGroups={sessionGroups}
+          onToggleGroup={toggleGroup}
+          onClose={() => setMore(false)}
+        />
       </Suspense>
     </div>
   );

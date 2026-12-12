@@ -59,14 +59,6 @@
 .shell {background:var(--surface-page);font-family:var(--font-family)}
 .shell .shell-sidebar {background:#151b38;border-right:0;color:#d6dcef}
 .shell .shell-sidebar-head {height:76px;padding-inline:24px}
-.shell .shell-nav {padding:14px 14px 24px}
-.shell .shell-nav-group + .shell-nav-group {margin-top:24px}
-.shell .shell-nav-group>p {color:#97a3c1;letter-spacing:.12em;font-size:11px;margin-bottom:9px}
-.shell .shell-nav-group a {color:#c1cbe2;min-height:42px;border-radius:6px;font-size:13px;padding:11px 12px}
-.shell .shell-nav-group a svg {color:#a8b5d3}
-.shell .shell-nav-group a:hover {background:#ffffff0c;color:#fff}
-.shell .shell-nav-group a.active {background:#365cff;color:#fff;box-shadow:0 3px 10px #0002}
-.shell .shell-nav-group a.active svg {color:#fff}
 .shell .shell-sidebar-foot {border-color:#ffffff17}
 .shell .shell-admin-link {background:#ffffff0c;color:#dce5ff}
 .shell .shell-admin-link:hover {background:#ffffff18}
@@ -101,6 +93,7 @@
   .shell .shell-sidebar-foot {flex-shrink:0}
   .shell .shell-menu,.shell .shell-close {width:44px;height:44px;flex-shrink:0}
   .shell .shell-nav-group a {min-height:46px;font-size:14px}
+  .shell .shell-nav-heading {min-height:44px}
   .shell .shell-account-button {min-width:44px;min-height:44px;justify-content:center}
   .shell .shell-account-menu {max-width:calc(100vw - 32px)}
   .shell .shell-account-menu a,.shell .shell-account-menu button {min-height:44px}
@@ -241,17 +234,6 @@
   .shell .envelope-table-row>span:nth-child(3),.shell .envelope-table-row>span:last-child {grid-column:2}
   .shell .envelope-table-row strong {overflow-wrap:anywhere}
 }
-
-/* Compact workspace navigation; scoped to the shell to avoid styling content cards. */
-.shell .shell-nav-group + .shell-nav-group {margin-top:14px}
-.shell .shell-nav-group {padding:0;border:0;background:transparent;box-shadow:none;border-radius:0}
-.shell .shell-nav-group summary {display:flex;align-items:center;justify-content:space-between;list-style:none;cursor:pointer;color:#a8b5d3;font-size:11px;font-weight:650;letter-spacing:.08em;padding:8px 12px;margin-bottom:4px}
-.shell .shell-nav-group summary::-webkit-details-marker {display:none}
-.shell .shell-nav-group summary svg {transition:transform .15s}
-.shell .shell-nav-group[open] summary svg {transform:rotate(90deg)}
-.shell .shell-nav-group summary:focus-visible {outline:2px solid #9bb0ff;outline-offset:2px;border-radius:5px}
-.shell .shell-nav-group a {min-height:38px;padding:9px 12px;margin-bottom:2px}
-@media (prefers-reduced-motion:reduce) {.shell .shell-nav-group summary svg {transition:none}}
 
 /* Readable client records and complete portal navigation on phones. */
 @media(max-width:640px) {

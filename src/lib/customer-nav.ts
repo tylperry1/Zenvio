@@ -202,6 +202,30 @@ export function visibleNavGroups(ctx: CustomerNavContext = {}) {
     .filter((group) => group.items.length > 0);
 }
 
+/**
+ * Should a group render open?
+ *
+ * A group the customer toggled follows that choice. Otherwise the group that
+ * holds the current page opens, and every other group uses its own default.
+ * The result is stable across route changes, so navigating never closes a
+ * group the customer opened.
+ */
+export function isGroupOpen(
+  group: CustomerNavGroup,
+  current: string,
+  state: { session?: Record<string, boolean>; saved?: Record<string, boolean> } = {},
+) {
+  const choice = state.session?.[group.id] ?? state.saved?.[group.id];
+  if (typeof choice === "boolean") return choice;
+  if (group.items.some((item) => item.id === current)) return true;
+  return !group.collapsed;
+}
+
+/** The group that owns the current page, if the page lives in the rail. */
+export function navGroupIdFor(current: string) {
+  return customerNavGroups.find((group) => group.items.some((item) => item.id === current))?.id || "";
+}
+
 export function allNavItems() {
   return customerNavGroups.flatMap((group) => group.items.map((item) => ({ ...item, group: group.id })));
 }
