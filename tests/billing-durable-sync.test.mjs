@@ -43,13 +43,15 @@ const serverMocks = {
   },
 };
 
-const catalog = load("src/lib/billing-catalog.ts", { "./db": {} });
+const catalog = load("src/lib/billing-catalog.ts", {
+  "./db": { databaseConfigured: () => false, getPool: () => ({ query: async () => ({ rows: [] }) }) },
+});
 const coupons = load("src/lib/billing-coupons.ts", { "./server": serverMocks });
 const addons = load("src/lib/billing-addons.ts", { "./server": serverMocks });
 
 const DRAFT_ID = "11111111-1111-4111-8111-111111111111";
 
-function fixture({ stripeDown = false, failPriceFor = null, addon = null } = {}) {
+function fixture({ stripeDown = false, failPriceFor = null, addon = null, coupon = null, subscription = null } = {}) {
   const events = [];
   const ops = new Map();
   const prices = [];
@@ -74,6 +76,14 @@ function fixture({ stripeDown = false, failPriceFor = null, addon = null } = {})
       }
     : null;
   const failNext = { price: failPriceFor };
+  const couponRow = coupon ? { ...coupon } : null;
+  const localSubscription = subscription
+    ? { user_id: "user-1", customer_id: "cus_own", subscription_id: "sub_own", ...subscription }
+    : null;
+  const priceRow = {
+    stripe_price_id: "price_individual",
+    catalog_version: catalog.defaultCatalog.version,
+  };
 
   async function query(sql, params = []) {
     const s = String(sql).replace(/\s+/g, " ").trim();
@@ -116,7 +126,33 @@ function fixture({ stripeDown = false, failPriceFor = null, addon = null } = {})
       if (row && row.state !== "succeeded") row.result = JSON.parse(params[1]);
       return { rows: [], rowCount: 1 };
     }
-    if (s.includes("pg_advisory_xact_lock")) return { rows: [], rowCount: 1 };
+    if (s.includes("pg_advisory")) return { rows: [], rowCount: 1 };
+    if (s.includes("SELECT * FROM private.subscriptions WHERE user_id=$1")) {
+      return { rows: localSubscription ? [localSubscription] : [], rowCount: 1 };
+    }
+    if (s.includes("count(DISTINCT m.user_id)")) return { rows: [{ n: 0 }], rowCount: 1 };
+    if (s.includes("FROM private.subscription_prices WHERE plan=$1")) {
+      return { rows: [priceRow], rowCount: 1 };
+    }
+    if (s.includes("FROM private.billing_change_dispatches WHERE operation_id=$1")) {
+      return { rows: [], rowCount: 0 };
+    }
+    if (s.includes("INSERT INTO private.billing_change_dispatches")) {
+      return { rows: [], rowCount: 1 };
+    }
+    if (s.includes("SELECT result,actor_id FROM private.billing_admin_operations")) {
+      const row = ops.get(params[0]);
+      return { rows: row ? [{ actor_id: row.actor_id, result: row.result }] : [], rowCount: 1 };
+    }
+    if (s.includes("SELECT * FROM private.billing_coupons WHERE id=$1")) {
+      return { rows: couponRow ? [couponRow] : [], rowCount: 1 };
+    }
+    if (s.includes("UPDATE private.billing_coupons SET active=$2")) {
+      couponRow.active = params[1];
+      couponRow.sync_status = params[1] ? "synced" : "disabled";
+      return { rows: [couponRow], rowCount: 1 };
+    }
+    if (s.includes("INSERT INTO private.billing_coupon_audit")) return { rows: [], rowCount: 1 };
     if (s.includes("SELECT state FROM private.billing_catalog_versions WHERE id=$1")) {
       return { rows: [{ state: draft.state }], rowCount: 1 };
     }
@@ -193,7 +229,57 @@ function fixture({ stripeDown = false, failPriceFor = null, addon = null } = {})
         return { data: [] };
       },
       async retrieve() {
-        throw new Error("not used");
+        events.push("stripe:price:retrieve");
+        return {
+          id: "price_individual",
+          product: "zenvio_individual_v3",
+          currency: "usd",
+          active: true,
+          unit_amount: catalog.defaultCatalog.offers[0].monthly,
+          recurring: { interval: "month", interval_count: 1 },
+        };
+      },
+    },
+    promotionCodes: {
+      async update(id, params, options) {
+        events.push("stripe:promotion:update");
+        couponRow.active = params.active;
+        assert.ok(options?.idempotencyKey);
+        return { id, active: params.active };
+      },
+      async retrieve() {
+        events.push("stripe:promotion:retrieve");
+        return { id: couponRow.stripe_promotion_code_id, active: couponRow.active };
+      },
+    },
+    subscriptions: {
+      async retrieve() {
+        events.push("stripe:subscription:retrieve");
+        return {
+          id: "sub_own",
+          status: "active",
+          customer: "cus_own",
+          metadata: { user_id: "user-1" },
+          items: { data: [] },
+          discounts: [],
+          pending_update: null,
+          schedule: null,
+          cancel_at_period_end: false,
+          default_tax_rates: [],
+          automatic_tax: { enabled: false },
+          latest_invoice: null,
+        };
+      },
+      async update(id, params, options) {
+        events.push("stripe:subscription:update");
+        assert.ok(options?.idempotencyKey);
+        return { id: "sub_own", pending_update: null };
+      },
+    },
+    invoices: {
+      async createPreview() {
+        events.push("stripe:invoice:preview");
+        return { amount_due: 999, currency: "usd" };
       },
     },
     products: {
@@ -229,7 +315,11 @@ function fixture({ stripeDown = false, failPriceFor = null, addon = null } = {})
     "./server": serverMocks,
     "./launch-controls": { sandboxAccepted: async () => true },
     "./billing-catalog": catalog,
-    "./subscription-management": { saveSubscription: async () => {} },
+    "./subscription-management": {
+      saveSubscription: async () => {
+        events.push("db:save_subscription");
+      },
+    },
     "./billing-coupons": coupons,
     "./billing-addons": addons,
   });
@@ -241,6 +331,7 @@ function fixture({ stripeDown = false, failPriceFor = null, addon = null } = {})
     prices,
     ops,
     addonRow,
+    couponRow,
     async run(input) {
       opSeq += 1;
       return service.adminBilling("actor-1", {
@@ -342,6 +433,154 @@ test("add-on sync keeps the add-on pending when Stripe cannot be configured", as
   assert.match(f.addonRow.sync_error, /billing/i);
   assert.equal(f.events.filter((e) => e.startsWith("stripe:")).length, 0);
   assert.ok(f.events.includes("db:COMMIT"));
+});
+
+test("promotion pause commits before Stripe and stores the new status", async () => {
+  const f = fixture({
+    coupon: {
+      id: "coupon-1",
+      code: "SAVE50",
+      active: true,
+      sync_status: "synced",
+      sync_error: null,
+      stripe_coupon_id: "coupon_stripe_1",
+      stripe_promotion_code_id: "promo_stripe_1",
+    },
+  });
+  const result = await f.run({ action: "promotion-status", couponId: "coupon-1", active: false });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.active, false);
+  assert.equal(f.couponRow.sync_status, "disabled");
+  const commit = f.events.indexOf("db:COMMIT");
+  const update = f.events.indexOf("stripe:promotion:update");
+  assert.ok(commit >= 0 && update > commit, "no Stripe call runs inside the open transaction");
+});
+
+test("subscription preview commits before the Stripe price reads", async () => {
+  const f = fixture({ subscription: {} });
+  const result = await f.run({ action: "preview", userId: "user-1", plan: "individual" });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.amountDue, 999);
+  const commit = f.events.indexOf("db:COMMIT");
+  const firstStripe = f.events.findIndex((e) => e.startsWith("stripe:"));
+  assert.ok(commit >= 0 && firstStripe > commit, "no Stripe call runs inside the open transaction");
+  assert.ok(
+    f.events.indexOf("stripe:invoice:preview") > f.events.indexOf("stripe:subscription:retrieve"),
+  );
+});
+
+test("a confirmed subscription change commits first and saves locally in its own transaction", async () => {
+  const f = fixture({ subscription: {} });
+  const preview = await f.run({ action: "preview", userId: "user-1", plan: "individual" });
+  const previewOpId = [...f.ops.entries()].find(
+    ([, op]) => op.state === "succeeded" && op.result?.userId === "user-1",
+  )?.[0];
+  assert.ok(previewOpId, "preview operation recorded");
+
+  const result = await f.run({
+    action: "change",
+    userId: "user-1",
+    previewId: previewOpId,
+    confirm: true,
+    amountDue: preview.amountDue,
+  });
+
+  assert.equal(result.ok, true);
+  const firstCommit = f.events.indexOf("db:COMMIT");
+  const update = f.events.indexOf("stripe:subscription:update");
+  const save = f.events.indexOf("db:save_subscription");
+  const saveCommit = f.events.lastIndexOf("db:COMMIT");
+  assert.ok(update > firstCommit, "Stripe runs after the transaction ends");
+  assert.ok(save > update, "the local record is written after Stripe confirms");
+  assert.ok(saveCommit > save, "the local write is committed on its own");
+});
+
+test("a skipped bulk add-on reports the status that is stored", async () => {
+  const rows = [
+    {
+      id: "ai_100",
+      name: "100 AI credits",
+      amount_cents: 299,
+      quantity: 100,
+      unit: "aiCredits",
+      recurring: false,
+      sync_status: "pending",
+      sync_error: null,
+      stripe_product_id: null,
+      stripe_price_id: null,
+    },
+    {
+      id: "ai_500",
+      name: "500 AI credits",
+      amount_cents: 999,
+      quantity: 500,
+      unit: "aiCredits",
+      recurring: false,
+      sync_status: "failed",
+      sync_error: "prior provider error",
+      stripe_product_id: null,
+      stripe_price_id: null,
+    },
+  ];
+  const db = {
+    async query(sql, params = []) {
+      const s = String(sql).replace(/\s+/g, " ").trim();
+      if (s.includes("FROM private.billing_addons WHERE id=$1")) {
+        return { rows: rows.filter((r) => r.id === params[0]), rowCount: 1 };
+      }
+      if (s.includes("FROM private.billing_addons")) return { rows, rowCount: rows.length };
+      if (s.includes("UPDATE private.billing_addons")) {
+        const row = rows.find((r) => r.id === params[0]);
+        if (s.includes("sync_status='synced'")) {
+          row.sync_status = "synced";
+          row.stripe_product_id = params[1];
+          row.stripe_price_id = params[2];
+        } else if (s.includes("sync_status='failed'")) {
+          row.sync_status = "failed";
+          row.sync_error = params[1];
+        }
+        return { rows: [row], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  const provider = {
+    products: {
+      async retrieve() {
+        throw Object.assign(new Error("No such product"), { code: "resource_missing" });
+      },
+      async create(params) {
+        clock += 5000;
+        return { id: params.id };
+      },
+    },
+    prices: {
+      async list() {
+        return { data: [] };
+      },
+      async create() {
+        return { id: "price_ai_100" };
+      },
+    },
+  };
+
+  const realNow = Date.now;
+  let clock = 1_000_000;
+  Date.now = () => clock;
+  let results;
+  try {
+    results = await addons.syncAllAddonsToStripe(db, provider, "actor-1", "test", {
+      budgetMs: 3000,
+    });
+  } finally {
+    Date.now = realNow;
+  }
+
+  assert.equal(results[0].syncStatus, "synced");
+  assert.equal(results[1].syncStatus, "failed");
+  assert.match(results[1].error, /budget/i);
 });
 
 test("the published catalog never exposes internal Stripe price ids", () => {

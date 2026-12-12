@@ -300,10 +300,11 @@ export async function syncAllAddonsToStripe(
     }
     const remaining = deadline - Date.now();
     if (remaining < 2000) {
-      // No time left for another provider round trip: leave the rest retryable.
+      // No time left for another provider round trip. Report the status that is
+      // actually stored, so a failed add-on is not shown as pending.
       results.push({
         id: row.id,
-        syncStatus: "pending",
+        syncStatus: row.sync_status,
         error: "Stripe sync budget reached. Sync again to continue.",
       });
       continue;

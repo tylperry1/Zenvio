@@ -102,7 +102,11 @@ The pre-create promotion lookup used `catch { /* fall through to create */ }`, s
 
 A provider failure leaves the draft unpublished, records the created price ids and returns `202` with a pending result. The next publish creates only the remaining prices, so no duplicate Stripe price is created.
 
-**Add-on sync** commits before the client is created. A configuration failure leaves the add-on saved as `pending` with a reason. Both the single and bulk syncs now use a budget (20 s and 40 s) so a slow provider cannot keep the request open until the platform cuts it.
+**Add-on sync** commits before the client is created. A configuration failure leaves the add-on saved as `pending` with a reason. Both the single and bulk syncs now use a budget (20 s and 40 s) so a slow provider cannot keep the request open until the platform cuts it. When the bulk budget runs out, the remaining add-ons report the status they already have in the database, with a note that the sync stopped early.
+
+**Promotion pause/resume** validates, commits, then calls Stripe. A missing key returns a pending result and changes nothing.
+
+**Subscription preview and change** keep the same serialization with session advisory locks, which survive the commit. The transaction ends before the Stripe retrieve, the proration preview, and the subscription update. The local subscription record is written in its own short transaction after Stripe confirms, so a partial write cannot happen.
 
 `currentCatalog()` removes the internal `stripePrices` map, so internal Stripe price ids never reach the public pricing surface.
 
@@ -115,10 +119,10 @@ Every attempt writes one JSON line per phase (`billing.coupon.sync`) with the op
 | Check | Result |
 |---|---|
 | `npm run typecheck` | exit 0 |
-| `npm test` | **674 pass, 0 fail** (650 existing + 24 new) |
+| `npm test` | **678 pass, 0 fail** (650 existing + 28 new) |
 | `npx next build` | exit 0, shared JS 103 kB |
 | `node --test tests/coupon-sync-reliability.test.mjs` | 16/16 pass |
-| `node --test tests/billing-durable-sync.test.mjs` | 7/7 pass |
+| `node --test tests/billing-durable-sync.test.mjs` | 11/11 pass |
 
 New tests cover: percent, fixed-amount, repeating, once and forever coupons; redemption limit, expiry and first-time restriction; a rejected request; a network timeout while creating; a promotion created before a lost response; a retry that must not duplicate either Stripe object; a duplicate submit; a fresh and a stale in-flight lease; a forced retry that reclaims a fresh lease; a missing Stripe configuration that must keep the coupon saved and pending; disabled coupons; already-synced coupons; secret redaction; the status mapping; and the API/UI contract (`202` pending, progress label, optimistic insert).
 

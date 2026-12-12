@@ -548,7 +548,29 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
           message: "Published for new enrollments. Existing subscriptions are unchanged.",
         };
       } else if (action === "promotion-status") {
-        const stripe = await stripeClient();
+        // The coupon row is durable. End the transaction before the provider call
+        // so a slow pause/resume cannot keep a connection or lock open.
+        await db.query("COMMIT");
+        committed = true;
+        let stripe: Awaited<ReturnType<typeof stripeClient>>;
+        try {
+          stripe = await stripeClient();
+        } catch (clientError) {
+          const message =
+            clientError instanceof ApiError
+              ? clientError.message
+              : "Billing is not available for this deployment.";
+          await pool.query(
+            "UPDATE private.billing_admin_operations SET result=$2,updated_at=now() WHERE id=$1 AND state<>'succeeded'",
+            [operation, JSON.stringify({ syncStatus: "unchanged" })],
+          );
+          return {
+            ok: false,
+            pending: true,
+            syncStatus: "pending",
+            message: `No promotion change was made. ${message}`,
+          };
+        }
         // Prefer durable coupon id; fall back to legacy promotion id lookup.
         if (input.couponId) {
           const updated = await setPromotionActive(
@@ -625,23 +647,50 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
           }
         }
       } else if (action === "preview" || action === "change") {
-        const stripe = await stripeClient();
         const user = uuid(input.userId);
-        await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ["billing:" + user]);
-        const local = (
-          await db.query("SELECT * FROM private.subscriptions WHERE user_id=$1 FOR UPDATE", [user])
-        ).rows[0];
-        if (!local?.subscription_id)
-          throw new ApiError(
-            "This customer has no recurring subscription. Use a customer-approved checkout.",
-            409,
-          );
-        await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
-          "subscription:" + local.subscription_id,
-        ]);
-        const current = await stripe.subscriptions.retrieve(local.subscription_id, {
-          expand: ["discounts"],
-        });
+        // Session advisory locks serialize this customer's billing work and, unlike
+        // transaction locks, survive the COMMIT below. No transaction is held while
+        // Stripe is called, and the locks are released in the finally block.
+        const locks: string[] = [];
+        const holdLock = async (key: string) => {
+          await db.query("SELECT pg_advisory_lock(hashtextextended($1,0))", [key]);
+          locks.push(key);
+        };
+        try {
+          await holdLock("billing:" + user);
+          const local = (
+            await db.query("SELECT * FROM private.subscriptions WHERE user_id=$1 FOR UPDATE", [
+              user,
+            ])
+          ).rows[0];
+          if (!local?.subscription_id)
+            throw new ApiError(
+              "This customer has no recurring subscription. Use a customer-approved checkout.",
+              409,
+            );
+          await holdLock("subscription:" + local.subscription_id);
+          await db.query("COMMIT");
+          committed = true;
+
+          let stripe: Awaited<ReturnType<typeof stripeClient>>;
+          try {
+            stripe = await stripeClient();
+          } catch (clientError) {
+            const message =
+              clientError instanceof ApiError
+                ? clientError.message
+                : "Billing is not available for this deployment.";
+            return {
+              ok: false,
+              pending: true,
+              syncStatus: "pending",
+              message: `No subscription change was made. ${message}`,
+            };
+          }
+
+          const current = await stripe.subscriptions.retrieve(local.subscription_id, {
+            expand: ["discounts"],
+          });
         const customer =
           typeof current.customer === "string" ? current.customer : current.customer.id;
         if (customer !== local.customer_id || current.metadata.user_id !== user)
@@ -795,11 +844,17 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
           await stripe.subscriptions.update(current.id, dispatchRequest as never, {
             idempotencyKey: operation,
           });
-          await saveSubscription(
-            db,
-            await stripe.subscriptions.retrieve(current.id, { expand: ["discounts"] }),
-            user,
-          );
+          const refreshed = await stripe.subscriptions.retrieve(current.id, {
+            expand: ["discounts"],
+          });
+          await db.query("BEGIN");
+          try {
+            await saveSubscription(db, refreshed, user);
+            await db.query("COMMIT");
+          } catch (saveError) {
+            await db.query("ROLLBACK").catch(() => {});
+            throw saveError;
+          }
           result = {
             ok: true,
             message: "Previously attempted Stripe change reconciled without another charge.",
@@ -853,13 +908,29 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
           const updated = await stripe.subscriptions.update(current.id, stripeChange as never, {
             idempotencyKey: operation,
           });
-          await saveSubscription(db, updated, user);
+          await db.query("BEGIN");
+          try {
+            await saveSubscription(db, updated, user);
+            await db.query("COMMIT");
+          } catch (saveError) {
+            await db.query("ROLLBACK").catch(() => {});
+            throw saveError;
+          }
           result = {
             ok: true,
             message: updated.pending_update
               ? "Payment is required before the change takes effect."
               : "Subscription updated; Stripe webhooks will reconcile subsequent changes.",
           };
+        }
+        } finally {
+          for (const key of locks.reverse()) {
+            await db.query("SELECT pg_advisory_unlock(hashtextextended($1,0))", [key]).catch(
+              () => {
+                /* the connection is closed below if this fails */
+              },
+            );
+          }
         }
       } else throw new ApiError("Unknown billing action.");
     }
