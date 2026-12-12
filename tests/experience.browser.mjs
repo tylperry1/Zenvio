@@ -30,6 +30,9 @@ try {
       data: { action: "sign-in", email: "alice@example.com", password: "An-isolated-password-123456789!" },
     });
     assert.equal(auth.status(), 200);
+    // Answer the analytics notice so it cannot sit over the workspace surfaces.
+    const notice = page.getByRole("dialog", { name: "Analytics choices" });
+    if (await notice.count()) await notice.getByRole("button", { name: "Decline" }).click();
     for (const route of ["assistant", "inbox", "jobs", "feedback"]) {
       await page.goto(`${origin}/app/${route}`);
       await page.waitForTimeout(600);
@@ -47,7 +50,7 @@ try {
     await page.goto(origin + "/app/assistant");
     await page.locator(".as-prompt", { hasText: "Send my booking link to Sarah." }).click();
     await page.getByText("Needs your approval").last().waitFor({ timeout: 30000 });
-    await page.getByRole("button", { name: "Decline" }).last().click();
+    await page.locator(".as-action-buttons").last().getByRole("button", { name: "Decline" }).click();
     await page.getByText("Declined", { exact: true }).last().waitFor();
 
     // Launcher panel opens from any workspace page, with keyboard close.

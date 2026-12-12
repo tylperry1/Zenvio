@@ -34,7 +34,7 @@ async function request(path, data, cookie, init = {}) {
 }
 async function account(email, name) {
   let r = await request("/api/auth", { action: "sign-in", email, password });
-  if (r.status !== 200) r = await request("/api/auth", { action: "sign-up", email, name, password });
+  if (r.status !== 200) r = await request("/api/auth", { action: "sign-up", acceptTerms: true, email, name, password });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   return r.cookie;
 }

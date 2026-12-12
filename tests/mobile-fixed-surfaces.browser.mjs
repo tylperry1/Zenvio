@@ -2,6 +2,7 @@
 // Requires the disposable localhost fixture; never point this at production.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { declineAnalytics } from "./support/analytics-consent.mjs";
 
 const origin = process.env.TEST_APP_URL;
 if (!origin || !["localhost", "127.0.0.1"].includes(new URL(origin).hostname)) {
@@ -84,6 +85,7 @@ try {
       isMobile: true,
       hasTouch: true,
     });
+    await declineAnalytics(context);
     const signIn = await context.request.post(origin + "/api/auth", {
       headers: { Origin: origin },
       data: { action: "sign-in", email: "owner@example.com", password },

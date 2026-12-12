@@ -25,6 +25,9 @@ try {
     },
   });
   assert.equal(auth.status(), 200, await auth.text());
+  // Answer the analytics notice once so it cannot cover the workspace.
+  const consent = page.getByRole("dialog", { name: "Analytics choices" });
+  if (await consent.count()) await consent.getByRole("button", { name: "Decline" }).click();
   for (const route of [
     "calendar",
     "clients",
@@ -48,12 +51,12 @@ try {
   await page
     .getByRole("button", { name: "+ New appointment", exact: true })
     .click();
-  await page.getByRole("dialog").waitFor();
+  const manualDialog = page.getByRole("dialog", { name: "Create appointment" });
+  await manualDialog.waitFor();
   await page.screenshot({
     path: "test-results/upgrade-create-desktop.png",
     fullPage: true,
   });
-  const manualDialog=page.getByRole("dialog");
   await manualDialog.getByLabel("Enter a custom time outside availability").check();
   await manualDialog.getByLabel("Time zone",{exact:true}).selectOption("America/Los_Angeles");
   await manualDialog.getByLabel("Appointment date in selected time zone").fill("2026-12-20");

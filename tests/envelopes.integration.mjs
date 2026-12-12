@@ -35,6 +35,7 @@ async function request(path, data, cookie) {
 const password = "A-test-password-with-12-characters!";
 const a = await request("/api/auth", {
   action: "sign-up",
+  acceptTerms: true,
   name: "Envelope Owner",
   email: "envelope-owner@example.com",
   password,
@@ -42,6 +43,7 @@ const a = await request("/api/auth", {
 assert.equal(a.status, 200, JSON.stringify(a.data));
 const b = await request("/api/auth", {
   action: "sign-up",
+  acceptTerms: true,
   name: "Other Owner",
   email: "envelope-other@example.com",
   password,

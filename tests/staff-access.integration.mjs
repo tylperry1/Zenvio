@@ -11,7 +11,7 @@ try {
   const owner=(await db.query('SELECT id FROM public."user" WHERE email=$1',["owner@example.com"])).rows[0];
   const master=await request("/api/auth",null,{action:"sign-in",email:"owner@example.com",password:"An-isolated-password-123456789!"});assert.equal(master.status,200);
   assert.equal((await request("/api/teams",master.cookie,{action:"create",name:"QA master workspace",slug:"qa-master-workspace"})).status,200,"complimentary master Teams plan can create a workspace");
-  const signup=await request("/api/auth",null,{action:"sign-up",email:"qa-staff@example.com",name:"QA Staff",password:"An-isolated-password-123456789!"});assert.equal(signup.status,200,JSON.stringify(signup.data));
+  const signup=await request("/api/auth",null,{action:"sign-up",acceptTerms:true,email:"qa-staff@example.com",name:"QA Staff",password:"An-isolated-password-123456789!"});assert.equal(signup.status,200,JSON.stringify(signup.data));
   id=(await db.query('UPDATE public."user" SET "emailVerified"=true WHERE email=$1 RETURNING id',["qa-staff@example.com"])).rows[0].id;
   await db.query("INSERT INTO private.staff_members(user_id,title,permissions,invited_by) VALUES($1,'QA pricing fixture',ARRAY['pricing'],$2)",[id,owner.id]);
   const cookie=signup.cookie;

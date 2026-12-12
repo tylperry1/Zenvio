@@ -18,6 +18,14 @@ const errors = [];
 
 async function signedIn(email, setup) {
   const context = await browser.newContext();
+  // The analytics notice is also role=dialog; answer it up front so the modal
+  // locators below resolve to one element.
+  await context.addInitScript(() => {
+    try {
+      localStorage.setItem("zenvio_analytics_consent", "denied");
+      localStorage.setItem("zenvio_analytics_optout", "1");
+    } catch {}
+  });
   if (setup) await context.addInitScript(setup);
   const response = await context.request.post(origin + "/api/auth", {
     headers: { Origin: origin },
