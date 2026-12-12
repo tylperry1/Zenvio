@@ -15,6 +15,7 @@ import {
   markThreadRead,
   postConferenceMessage,
   retryTask,
+  runTaskNow,
   runWorker,
   sendCeoMessage,
   setAgentPaused,
@@ -44,6 +45,11 @@ import {
   taskDetail,
 } from "@/lib/hq/store";
 import { gatewayStatus, testProviderConnection } from "@/lib/hq/gateway";
+import {
+  askDirector,
+  companyBriefing,
+  isCompanyRequest,
+} from "@/lib/hq/conversation";
 import { listProviderModels, refreshProviderModels } from "@/lib/hq/models";
 import { retiredModelIds } from "@/lib/hq/provider-models";
 import { generateReport, type ReportKind } from "@/lib/hq/reports";
@@ -350,7 +356,28 @@ export async function POST(request: NextRequest) {
     switch (action) {
       case "command": {
         const text = string(input.text, "command", 4000, 4);
+        // "CEO, ..." is a company-wide request: answer from recorded state.
+        if (isCompanyRequest(text)) {
+          const briefing = await companyBriefing(actor);
+          return json({
+            ok: true,
+            result: { kind: "briefing", text: briefing.text, messageId: briefing.id },
+          });
+        }
         const result = await createCommand(text, actor);
+        // The console waits for the director when the owner asked for an answer.
+        const execution =
+          input.awaitResult === true ? await runTaskNow(result.taskId) : null;
+        return json({ ok: true, result, execution });
+      }
+      case "ask-director": {
+        const slug = department(input.department);
+        const text = string(input.body, "message", 4000, 1);
+        const requestId =
+          input.requestId === undefined || input.requestId === null
+            ? null
+            : string(input.requestId, "request id", 64, 8);
+        const result = await askDirector({ department: slug, body: text, actor, requestId });
         return json({ ok: true, result });
       }
       case "message": {

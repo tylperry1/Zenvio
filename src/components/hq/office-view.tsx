@@ -32,7 +32,9 @@ export function OfficeView({ data }: { data: OfficePayload }) {
     }
   }, []);
 
-  const open = (department: string) => router.push(`/hq/departments/${department}`);
+  // Selecting a director opens the workspace with their direct conversation.
+  const open = (department: string) =>
+    router.push(`/hq/departments/${department}#direct-line`);
 
   return (
     <>
