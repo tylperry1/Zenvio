@@ -64,11 +64,12 @@ for (let run = 1; run <= repeat; run += 1) {
     });
     await declineAnalytics(context);
     const page = await context.newPage();
+    let current = "(before first load)";
     const record = (kind, text) => {
-      const line = `${kind} ${width}px run ${run}/${repeat} ${page.url()} :: ${String(text).split("\n")[0].slice(0, 400)}`;
+      const line = `${kind} ${width}px run ${run}/${repeat} while loading ${current} now at ${page.url()} :: ${String(text).split("\n")[0].slice(0, 400)}`;
       matches.push(line);
       if (interesting.test(text)) {
-        console.log(`HIT ${kind} ${width}px run ${run}/${repeat} ${page.url()}`);
+        console.log(`HIT ${kind} ${width}px run ${run}/${repeat} while loading ${current} now at ${page.url()}`);
         console.log(String(text).slice(0, 4000));
       } else others.push(line);
     };
@@ -77,6 +78,7 @@ for (let run = 1; run <= repeat; run += 1) {
       if (message.type() === "error" || message.type() === "warning") record("console." + message.type(), message.text());
     });
     for (const entry of pages) {
+      current = entry.name + " (" + entry.path + ")";
       await page.goto(origin + entry.path, { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(350);
       loads += 1;
@@ -93,6 +95,7 @@ for (let run = 1; run <= repeat; run += 1) {
       }
     }
     if (!target && width <= 640) {
+      current = "customer dialog (/app/clients?new=1)";
       await page.goto(origin + "/app/clients?new=1", { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(400);
       loads += 1;
