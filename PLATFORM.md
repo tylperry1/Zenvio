@@ -425,7 +425,7 @@ Each row names the status, the surface, and the gate or gap. This is the section
 | Automated SMS reminders | Implemented, off | `SMS_APPOINTMENT_REMINDERS_ENABLED`, explicit appointment consent. |
 | Customer support chat | Implemented | `/app/support`; topics, ratings, reopen, SSE updates. |
 | Help Center 2.0 | Implemented | `/help`; searchable articles, categories, ticketing, request form. |
-| Website visitor chat | Implemented | No account; HttpOnly token, rate limits, honeypot, CAPTCHA. |
+| Website visitor chat | Implemented | No account; HttpOnly token, rate limits, honeypot. CAPTCHA only when both Turnstile keys are configured. |
 | Employee support inbox | Implemented | `/admin/support-ops`; assignment, priority, SLA, saved replies. |
 | Push to a closed browser or phone | Not started | Web push exists for platform alerts only. |
 
@@ -736,26 +736,38 @@ Scheduling: `CRON_SECRET`, `JOB_SCHEDULER_PROVIDER`.
 
 ## 15. Feature flags and activation gates
 
-| Flag | Default | Controls |
-|---|---|---|
-| `BILLING_CHECKOUT_ENABLED` | `false` | Holding switch for paid checkout. |
-| `BILLING_VALIDATED` | `false` | Stripe test-mode acceptance for the catalog. |
-| `ADDON_BILLING_VALIDATED` | `false` | Add-on purchase and fulfillment. |
-| `APPOINTMENT_PAYMENTS_ENABLED` | off | Connect deposits and final payments. |
-| `GROWTH_CHECKOUT_ENABLED` | off | Packages, memberships, gift cards. |
-| `GROWTH_RELEASE_VALIDATED` | off | Growth commerce release. |
-| `GROWTH_LIVE_ENABLED` | off | Growth commerce with live keys. |
-| `TWILIO_MESSAGING_ENABLED` | `false` | Legacy Twilio SMS. |
-| `TELNYX_MESSAGING_ENABLED` | off | Telnyx SMS dispatch. |
-| `SMS_APPOINTMENT_REMINDERS_ENABLED` | off | Automatic SMS reminders. |
-| `WAITLIST_OFFERS_ENABLED` | off | Durable waitlist offer delivery. |
-| `DAILY_VIDEO_ENABLED` | off | Video rooms. |
-| `R2_STORAGE_ENABLED` | off | R2 private storage. |
-| `RESEND_INBOUND_ENABLED` | off | Inbound email replies. |
-| `ZENVIO_ISOLATED_FIXTURES` | off | Test-only signup fixtures; loopback guard. |
-| Provider `ENABLED`/`VALIDATED` pairs | off | Google/Microsoft external edits. |
+| Flag | Default | Source | Controls |
+|---|---|---|---|
+| `BILLING_CHECKOUT_ENABLED` | `false` | Environment | Holding switch for paid checkout. |
+| `BILLING_VALIDATED` | `false` | Environment | Stripe test-mode acceptance for the catalog. |
+| `ADDON_BILLING_VALIDATED` | `false` | Environment | Add-on purchase and fulfillment. |
+| `APPOINTMENT_PAYMENTS_ENABLED` | off | Environment | Connect deposits and final payments. |
+| `GROWTH_CHECKOUT_ENABLED` | off | Environment | Packages, memberships, gift cards. |
+| `GROWTH_RELEASE_VALIDATED` | off | Environment | Growth commerce release. |
+| `GROWTH_LIVE_ENABLED` | off | Environment | Growth commerce with live keys. |
+| `TWILIO_MESSAGING_ENABLED` | `false` | Environment | Legacy Twilio SMS. |
+| `TELNYX_MESSAGING_ENABLED` | off | Environment | Telnyx SMS dispatch. |
+| `SMS_APPOINTMENT_REMINDERS_ENABLED` | off | Environment | Automatic SMS reminders. |
+| `WAITLIST_OFFERS_ENABLED` | off | Environment | Durable waitlist offer delivery. |
+| `DAILY_VIDEO_ENABLED` | off | Environment | Video rooms. |
+| `R2_STORAGE_ENABLED` | off | Environment | R2 private storage. |
+| `RESEND_INBOUND_ENABLED` | off | Environment | Inbound email replies. |
+| `ZENVIO_ISOLATED_FIXTURES` | off | Environment | Test-only signup fixtures; loopback guard. |
+| `GOOGLE_EXTERNAL_EDITING_ENABLED` + `GOOGLE_EXTERNAL_EDITING_VALIDATED` | off | Environment | Google Calendar external edits. Both must be `true`. |
+| `MICROSOFT_EXTERNAL_EDITING_ENABLED` + `MICROSOFT_EXTERNAL_EDITING_VALIDATED` | off | Environment | Microsoft Calendar external edits. Both must be `true`. |
 
-Flags are stored either in the platform settings table (admin-editable) or in the environment (deployment-level). A flag being present is not acceptance evidence. Each gate names the test that must be recorded before it opens.
+Every flag in this table is read from `process.env`. A change needs a new deployment.
+
+These admin-editable switches live in `private.platform_settings`. They change without a deployment:
+
+| Settings key | Fields | Controls |
+|---|---|---|
+| `billing` | `enrollmentEnabled` | Paid enrollment. It also needs `BILLING_VALIDATED=true`. |
+| `launch_controls` | `signupEnabled`, `waitlistEnabled`, `invitationOnly`, `checkoutEnabled`, `maintenance`, `bannerEnabled`, `features.smartCards`, `features.growth`, `features.assistant` | Signup, waitlist page, maintenance mode, launch banner, module visibility. |
+| `integration_features` | `sms`, `microsoft_calendar`, `supplier_sync`, `ai_actions` | Platform suspend switches. Each one is off until an admin turns it on. |
+| `marketplace` | `visible` | Public marketplace visibility. |
+
+A settings switch never replaces a provider key or a validation flag. A flag being present is not acceptance evidence. Each gate names the test that must be recorded before it opens.
 
 ---
 
