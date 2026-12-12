@@ -138,7 +138,7 @@ The honest one-line verdict:
 | Framework | Next.js 15.5.28, App Router | Server components by default. Client components marked `"use client"`. |
 | UI | React 19.1.1, TypeScript 5.9.3 | One design system in `src/app/design-system.css` and `src/components/ds.tsx`. |
 | Runtime | Node.js 22.x (`engines`), Node 24 on Vercel | README allows 22 or 24. |
-| Database | Neon Postgres via `pg` 8.23.1 | All application tables live in schema `private`. |
+| Database | Neon Postgres via `pg` 8.23.1 | Core records (`profiles`, `account`, `session`, `bookings`, `contacts`, `event_types`, `availability`) are in `public`. Operational tables are in `private`. |
 | Auth | Better Auth 1.7.13 | HttpOnly cookies, Postgres-backed rate limits, email verification when a sender is configured. |
 | Payments | Stripe SDK 23.x | Subscriptions, Connect, marketplace, growth commerce. Separate webhook secrets per surface. |
 | Email | Resend | Durable queue in `private.delivery_jobs`. |
@@ -280,23 +280,25 @@ Every async surface has three states: loading (skeleton), empty (explanation plu
 
 ## 8. Data model
 
-The database has more than 120 migrations. This is the shape, not every column.
+The database has 120 migrations. This is the shape, not every column.
 
 ### 8.1 Identity and accounts
 
 | Table | Purpose |
 |---|---|
 | `public.profiles` | Business profile: slug, headline, bio, accent, contact, location, social links, industry, booking instructions. |
-| `public.accounts` | Account record, plan reference, deletion state. |
+| `public.account` | Account record: identity, plan reference, deletion state. |
+| `public.session` | Better Auth session storage. |
 | `private.subscriptions` | Plan, seats, period, Stripe ids, status, catalog provenance. |
 | `private.entitlement_overrides` | Expiring per-account exceptions. |
-| `private.team_members` / `teams` | Team workspace, roles, invitations. |
-| `private.sessions`, `private.accounts_auth` | Better Auth storage. |
+| `private.organizations`, `private.team_invites`, `private.team_role_permissions` | Team workspace, invitations and roles. |
 | `private.operation_log` | Audited admin and sensitive actions. |
 
 ### 8.2 Scheduling
 
-`event_types`, `availability`, `bookings`, `booking_sources`, `booking_page_views`, `booking_series`, `waitlists`, `waitlist_offers`, `attendance`, `classes`, `class_registrations`, `calendar_connections`, `calendar_events`, `calendar_sync_queue`, `appointment_edits`.
+`public.event_types`, `public.availability`, `public.bookings`, `private.booking_activity`, `private.booking_sources`, `private.booking_page_views`, `private.booking_series`, `private.booking_slug_aliases`, `private.appointment_waitlists`, `private.waitlist_offers`, `private.waitlist_slot_events`, `private.class_sessions`, `private.class_registrations`, `private.calendar_feeds`, `private.google_calendar_connections`, `private.google_calendar_events`, `private.google_calendar_jobs`, `private.microsoft_calendar_connections`, `private.microsoft_calendar_events`, `private.microsoft_calendar_jobs`.
+
+Attendance is a column (`attendance_status`) on `public.bookings`. The no-show policy is a column on `public.event_types`.
 
 Key constraints:
 
@@ -306,11 +308,11 @@ Key constraints:
 
 ### 8.3 Clients and communications
 
-`clients`, `client_notes`, `message_threads`, `thread_messages`, `message_attachments`, `message_templates`, `sms_outbox`, `messaging_consents`, `delivery_jobs`, `support_tickets`, `support_messages`, `support_replies`, `portal_links`.
+`public.contacts`, `private.client_activity`, `private.client_tasks`, `private.message_threads`, `private.thread_messages`, `private.thread_message_revisions`, `private.thread_reply_addresses`, `private.thread_user_state`, `private.message_attachments`, `private.message_templates`, `private.sms_outbox`, `private.contact_consents`, `private.delivery_jobs`, `private.support_tickets`, `private.support_messages`, `private.support_replies`, `private.support_kb_articles`, `private.portal_links`.
 
 ### 8.4 Documents and signing
 
-`documents`, `document_templates`, `envelopes`, `envelope_recipients`, `envelope_events`, `envelope_invoices`, `signing_evidence`.
+`private.signing_documents`, `private.signing_templates`, `private.signing_activity`, `private.signature_envelopes`, `private.signature_recipients`, `private.signature_events`, `private.envelope_usage`, `private.envelope_usage_invoices`, `private.pdf_templates`, `private.pdf_template_versions`.
 
 Rules:
 
@@ -321,7 +323,7 @@ Rules:
 
 ### 8.5 Money
 
-`subscription_prices`, `stripe_events`, `revenue_snapshots`, `financial_invoices`, `coupons`, `coupon_redemptions`, `addon_purchases`, `credit_accounts`, `credit_ledger`, `packages`, `memberships`, `gift_cards`, `payment_requests`, `appointment_payments`.
+`private.subscription_prices`, `private.subscription_price_history`, `private.subscriptions`, `private.stripe_events`, `private.stripe_webhook_events`, `private.subscription_revenue_snapshots`, `private.financial_invoice_snapshots`, `private.financial_invoice_refund_events`, `private.billing_coupons`, `private.subscription_addon_orders`, `private.customer_balance_accounts`, `private.customer_balance_entries`, `private.growth_offers`, `private.growth_orders`, `private.growth_memberships`, `private.growth_gift_cards`, `private.growth_coupons`, `private.growth_settlements`, `private.payment_requests`, `private.appointment_payments`, `private.host_payment_accounts`.
 
 Rules:
 
@@ -333,12 +335,12 @@ Rules:
 
 | Group | Tables |
 |---|---|
-| Identity | `digital_identities`, `identity_cards`, `nfc_tags`, `identity_events`, `identity_slug_history` |
-| Marketplace | `products`, `product_variants`, `suppliers`, `orders`, `order_items`, `order_events`, `artwork`, `brand_designs` |
-| Analytics | `analytics_events`, `analytics_rollups`, `tracked_links` |
-| Legal | `legal_documents`, `legal_versions`, `policy_acceptances`, `privacy_requests`, `consent_choices` |
-| HQ | `hq.departments`, `hq.agents`, `hq.objectives`, `hq.projects`, `hq.tasks`, `hq.executions`, `hq.approvals`, `hq.memory`, `hq.reports`, `hq.audit`, `hq.provider_usage`, `hq.regulatory_sources`, `hq.compliance_items`, `hq.risks`, `hq.vendors` |
-| Files | `files`, `file_references`, `intake_uploads`, `profile_images` |
+| Identity | `private.smart_profiles`, `private.smart_cards`, `private.nfc_tags`, `private.nfc_operations`, `private.smart_profile_views`, `private.smart_profile_slug_redirects` |
+| Marketplace | `private.marketplace_products`, `private.marketplace_suppliers`, `private.marketplace_orders`, `private.marketplace_order_items`, `private.marketplace_artwork`, `private.saved_designs`, `private.marketplace_refunds` |
+| Analytics | `private.analytics_events`, `private.analytics_daily`, `private.tracked_links`, `private.tracked_link_clicks` |
+| Legal | `private.legal_documents`, `private.legal_acceptances`, `private.privacy_requests`, `private.compliance_items`, `private.compliance_evidence` |
+| HQ | `hq.departments`, `hq.agents`, `hq.objectives`, `hq.key_results`, `hq.projects`, `hq.tasks`, `hq.executions`, `hq.execution_steps`, `hq.approvals`, `hq.memory`, `hq.reports`, `hq.audit_logs`, `hq.provider_usage`, `hq.regulatory_sources`, `hq.compliance_items`, `hq.compliance_risks`, `hq.vendors`, `hq.decisions` |
+| Files | `private.stored_files`, `private.intake_uploads`, `private.profile_images` |
 
 ---
 
@@ -512,7 +514,7 @@ Each row names the status, the surface, and the gate or gap. This is the section
 
 ## 11. Route map
 
-130 page routes. Grouped by audience.
+130 page routes, counted from `page.tsx` files. Grouped by audience. Redirect-only routes are listed in section 11.5.
 
 ### 11.1 Public
 
@@ -525,9 +527,9 @@ Each row names the status, the surface, and the gate or gap. This is the section
 /privacy-request      /accessibility         /review               /sign
 /reset-password       /sign-in               /sign-up              /maintenance
 /book/[host]          /book/[host]/[event]   /team/[organization]/[event]
-/p/[slug]             /c/inactive            /c/[token]            /cancel
-/reschedule           /waitlist-offer        /class-cancel         /classes/[id]
-/shop/[host]          /gift-card             /purchase/complete    /marketplace
+/p/[slug]             /c/inactive            /cancel                /reschedule
+/waitlist-offer       /class-cancel          /classes/[id]          /shop/[host]
+/gift-card            /purchase/complete     /marketplace           /marketplace/orders
 /marketplace/p/[id]   /marketplace/studio/[id]                     /request/[host]
 /portal/[token]       /sign/envelope         /team/accept
 ```
@@ -570,6 +572,15 @@ Each row names the status, the surface, and the gate or gap. This is the section
 /hq/sales             /hq/settings           /hq/support           /hq/tasks
 ```
 
+### 11.5 Redirect-only routes
+
+These are `route.ts` handlers, not pages. Do not count them as pages.
+
+| Route | Purpose |
+|---|---|
+| `/c/[token]` | Stable physical-card redirect to the live digital profile. |
+| `/l/[slug]` | Tracked marketing link redirect with recorded click. |
+
 ---
 
 ## 12. API surface
@@ -592,7 +603,7 @@ Each row names the status, the surface, and the gate or gap. This is the section
 | Admin | `/api/admin`, `/api/admin/*` (53 routes), `/api/admin/launch/*` |
 | Jobs | `/api/jobs` (`?hq=1` drains HQ), `/api/cron/*` |
 | Files | `/api/files`, `/api/uploads`, `/api/intake`, `/api/portal/[token]`, `/api/portal/links` |
-| Analytics | `/api/analytics/*`, `/l/[slug]` redirect |
+| Analytics | `/api/analytics/*` (`/l/[slug]` is a redirect route outside `/api`) |
 
 Handler conventions:
 
