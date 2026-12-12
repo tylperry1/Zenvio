@@ -583,6 +583,20 @@ test("a skipped bulk add-on reports the status that is stored", async () => {
   assert.match(results[1].error, /budget/i);
 });
 
+test("every mutation branch uses the one Stripe-unavailable helper", () => {
+  const source = fs.readFileSync("src/lib/admin-billing.ts", "utf8");
+  const message = "Billing is not available for this deployment.";
+  assert.equal(
+    source.split(message).length - 1,
+    1,
+    "the unavailable message lives only in the shared helper",
+  );
+  const calls = source.split("stripeForMutation({").length - 1;
+  assert.equal(calls, 6, "coupon, add-on, bulk add-on, publish, promotion and subscription branches");
+  assert.match(source, /async function stripeForMutation/);
+  assert.match(source, /syncStatus: "pending"/);
+});
+
 test("the published catalog never exposes internal Stripe price ids", () => {
   const source = fs.readFileSync("src/lib/billing-catalog.ts", "utf8");
   assert.match(source, /stripePrices:_internalPrices/);

@@ -52,6 +52,41 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
     pool = getPool(),
     db = await pool.connect();
   let committed = false;
+
+  type StripeAccess =
+    | { stripe: Awaited<ReturnType<typeof stripeClient>>; pending: null }
+    | { stripe: null; pending: Record<string, unknown> };
+
+  /**
+   * One place for the "Stripe is not configured" path.
+   *
+   * Every mutation commits its local change before it asks for the client. A
+   * missing key, or a key whose mode does not match this deployment, must never
+   * discard that change: the operation is recorded as pending and the branch
+   * answers with a retryable result. Keeping this in one helper stops the
+   * branches from drifting apart.
+   */
+  async function stripeForMutation(options: {
+    details?: Record<string, unknown>;
+    markUnavailable?: (message: string) => Promise<void>;
+    reply: (message: string) => Promise<Record<string, unknown>> | Record<string, unknown>;
+  }): Promise<StripeAccess> {
+    try {
+      return { stripe: await stripeClient(), pending: null };
+    } catch (error) {
+      const message =
+        error instanceof ApiError
+          ? error.message
+          : "Billing is not available for this deployment.";
+      if (options.markUnavailable) await options.markUnavailable(message);
+      await pool.query(
+        "UPDATE private.billing_admin_operations SET result=$2,updated_at=now() WHERE id=$1 AND state<>'succeeded'",
+        [operation, JSON.stringify({ ...(options.details || {}), syncStatus: "pending" })],
+      );
+      return { stripe: null, pending: await options.reply(message) };
+    }
+  }
+
   try {
     await db.query(
       "INSERT INTO private.billing_admin_operations(id,actor_id,action,payload_hash,state) VALUES($1,$2,$3,$4,'pending') ON CONFLICT DO NOTHING",
@@ -176,37 +211,24 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
 
         // A missing key, or a key that does not match this deployment, must not
         // lose the coupon: the saved row stays pending and can be retried.
-        let provider: Awaited<ReturnType<typeof stripeClient>>;
-        try {
-          provider = await stripeClient();
-        } catch (clientError) {
-          const message =
-            clientError instanceof ApiError
-              ? clientError.message
-              : "Billing is not available for this deployment.";
-          const saved = await markCouponSyncUnavailable(
-            pool,
-            couponId,
-            actor,
-            operation,
-            message,
-          );
-          const savedRow =
-            saved ??
-            (await pool.query("SELECT * FROM private.billing_coupons WHERE id=$1", [couponId])).rows[0];
-          await pool.query(
-            "UPDATE private.billing_admin_operations SET result=$2,updated_at=now() WHERE id=$1 AND state<>'succeeded'",
-            [operation, JSON.stringify({ couponId, syncStatus: "pending" })],
-          );
-          return {
+        const couponAccess = await stripeForMutation({
+          details: { couponId },
+          markUnavailable: async (message) => {
+            await markCouponSyncUnavailable(pool, couponId, actor, operation, message);
+          },
+          reply: async (message) => ({
             ok: false,
             pending: true,
             couponId,
             syncStatus: "pending",
-            couponRow: savedRow,
+            couponRow: (
+              await pool.query("SELECT * FROM private.billing_coupons WHERE id=$1", [couponId])
+            ).rows[0],
             message: `Coupon saved locally. ${message} Retry sync from the coupon catalog.`,
-          };
-        }
+          }),
+        });
+        if (couponAccess.pending) return couponAccess.pending;
+        const provider = couponAccess.stripe;
 
         let outcome;
         try {
@@ -288,30 +310,24 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
         // so a slow provider cannot keep a connection or a lock open.
         await db.query("COMMIT");
         committed = true;
-        let stripe: Awaited<ReturnType<typeof stripeClient>>;
-        try {
-          stripe = await stripeClient();
-        } catch (clientError) {
-          const message =
-            clientError instanceof ApiError
-              ? clientError.message
-              : "Billing is not available for this deployment.";
-          await pool.query(
-            "UPDATE private.billing_addons SET sync_status='pending',sync_error=$2,updated_at=now(),updated_by=$3 WHERE id=$1 AND sync_status<>'synced'",
-            [addonId, message, actor],
-          );
-          await pool.query(
-            "UPDATE private.billing_admin_operations SET result=$2,updated_at=now() WHERE id=$1 AND state<>'succeeded'",
-            [operation, JSON.stringify({ addonId, syncStatus: "pending" })],
-          );
-          return {
+        const addonAccess = await stripeForMutation({
+          details: { addonId },
+          markUnavailable: async (message) => {
+            await pool.query(
+              "UPDATE private.billing_addons SET sync_status='pending',sync_error=$2,updated_at=now(),updated_by=$3 WHERE id=$1 AND sync_status<>'synced'",
+              [addonId, message, actor],
+            );
+          },
+          reply: (message) => ({
             ok: false,
             pending: true,
             addonId,
             syncStatus: "pending",
             message: `Add-on saved. ${message} Retry sync from the Add-ons tab.`,
-          };
-        }
+          }),
+        });
+        if (addonAccess.pending) return addonAccess.pending;
+        const stripe = addonAccess.stripe;
         try {
           const synced = await syncAddonToStripe(pool, stripe, addonId, actor, environment, {
             budgetMs: 20000,
@@ -359,25 +375,16 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
           typeof stripeEnvironment === "function" ? await stripeEnvironment() : "unknown";
         await db.query("COMMIT");
         committed = true;
-        let stripe: Awaited<ReturnType<typeof stripeClient>>;
-        try {
-          stripe = await stripeClient();
-        } catch (clientError) {
-          const message =
-            clientError instanceof ApiError
-              ? clientError.message
-              : "Billing is not available for this deployment.";
-          await pool.query(
-            "UPDATE private.billing_admin_operations SET result=$2,updated_at=now() WHERE id=$1 AND state<>'succeeded'",
-            [operation, JSON.stringify({ syncStatus: "pending" })],
-          );
-          return {
+        const allAccess = await stripeForMutation({
+          reply: (message) => ({
             ok: false,
             pending: true,
             syncStatus: "pending",
             message: `Add-ons unchanged. ${message}`,
-          };
-        }
+          }),
+        });
+        if (allAccess.pending) return allAccess.pending;
+        const stripe = allAccess.stripe;
         const results = await syncAllAddonsToStripe(pool, stripe, actor, environment, {
           budgetMs: 40000,
         });
@@ -408,27 +415,19 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
         await db.query("COMMIT");
         committed = true;
 
-        let stripe: Awaited<ReturnType<typeof stripeClient>>;
-        try {
-          stripe = await stripeClient();
-        } catch (clientError) {
-          const message =
-            clientError instanceof ApiError
-              ? clientError.message
-              : "Billing is not available for this deployment.";
-          await pool.query(
-            "UPDATE private.billing_admin_operations SET result=$2,updated_at=now() WHERE id=$1 AND state<>'succeeded'",
-            [operation, JSON.stringify({ draftId: id, syncStatus: "pending" })],
-          );
-          return {
+        const publishAccess = await stripeForMutation({
+          details: { draftId: id },
+          reply: (message) => ({
             ok: false,
             pending: true,
             draftId: id,
             version,
             syncStatus: "pending",
             message: `Draft kept unpublished. ${message}`,
-          };
-        }
+          }),
+        });
+        if (publishAccess.pending) return publishAccess.pending;
+        const stripe = publishAccess.stripe;
 
         // Phase 2: create only the prices that do not exist yet, and store each id
         // on the draft so a retry reuses it instead of creating a second price.
@@ -552,25 +551,17 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
         // so a slow pause/resume cannot keep a connection or lock open.
         await db.query("COMMIT");
         committed = true;
-        let stripe: Awaited<ReturnType<typeof stripeClient>>;
-        try {
-          stripe = await stripeClient();
-        } catch (clientError) {
-          const message =
-            clientError instanceof ApiError
-              ? clientError.message
-              : "Billing is not available for this deployment.";
-          await pool.query(
-            "UPDATE private.billing_admin_operations SET result=$2,updated_at=now() WHERE id=$1 AND state<>'succeeded'",
-            [operation, JSON.stringify({ syncStatus: "unchanged" })],
-          );
-          return {
+        const promotionAccess = await stripeForMutation({
+          details: { couponId: input.couponId ?? null },
+          reply: (message) => ({
             ok: false,
             pending: true,
             syncStatus: "pending",
             message: `No promotion change was made. ${message}`,
-          };
-        }
+          }),
+        });
+        if (promotionAccess.pending) return promotionAccess.pending;
+        const stripe = promotionAccess.stripe;
         // Prefer durable coupon id; fall back to legacy promotion id lookup.
         if (input.couponId) {
           const updated = await setPromotionActive(
@@ -672,21 +663,17 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
           await db.query("COMMIT");
           committed = true;
 
-          let stripe: Awaited<ReturnType<typeof stripeClient>>;
-          try {
-            stripe = await stripeClient();
-          } catch (clientError) {
-            const message =
-              clientError instanceof ApiError
-                ? clientError.message
-                : "Billing is not available for this deployment.";
-            return {
+          const subscriptionAccess = await stripeForMutation({
+            details: { userId: user },
+            reply: (message) => ({
               ok: false,
               pending: true,
               syncStatus: "pending",
               message: `No subscription change was made. ${message}`,
-            };
-          }
+            }),
+          });
+          if (subscriptionAccess.pending) return subscriptionAccess.pending;
+          const stripe = subscriptionAccess.stripe;
 
           const current = await stripe.subscriptions.retrieve(local.subscription_id, {
             expand: ["discounts"],
