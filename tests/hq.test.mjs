@@ -581,7 +581,7 @@ test("no retired Groq identifier survives in the application source", () => {
 });
 
 test("migration 116 stores the model catalog and moves settings off the retired model", () => {
-  const sql = read("postgres/migrations/116_hq_provider_models.sql");
+  const sql = read("postgres/migrations/117_hq_provider_models.sql");
   assert.match(sql, /create table if not exists hq\.provider_models/);
   assert.match(sql, /primary key \(provider, model\)/);
   assert.match(sql, /check \(status in \('available','unverified','unavailable','retired'\)\)/);
