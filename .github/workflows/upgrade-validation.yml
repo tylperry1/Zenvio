@@ -81,6 +81,9 @@ jobs:
       - run: node tests/qa.browser.mjs
       - run: node tests/interaction-repairs.browser.mjs
       - run: node tests/mobile-assistant.browser.mjs
+      # Diagnostic only (diagnostic branch): repeat the mobile-assistant loads on the
+      # data these suites leave behind and report any hydration error with its page.
+      - run: REPEAT=8 node tests/hydration-diagnose.mjs
       - run: node tests/mobile-fixed-surfaces.browser.mjs
       - run: node tests/mobile-zoom-controls.browser.mjs
       - run: node tests/staff-access.integration.mjs

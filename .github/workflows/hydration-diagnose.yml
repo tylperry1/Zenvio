@@ -43,7 +43,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: node tests/upgrade-migrations.integration.mjs
+      - run: node scripts/migrate.mjs
       - name: Start development server
         run: |
           npm run dev -- --hostname localhost --port 3100 > /tmp/zenvio-dev.log 2>&1 &
