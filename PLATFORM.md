@@ -1,6 +1,6 @@
 # Zenvio — Platform Master Document
 
-**Document version:** 1.1
+**Document version:** 1.2
 **Date:** 12 December 2026
 **Repository:** `tylperry1/Zenvio` (branch `main`)
 **Production:** https://gozenvio.com (Vercel project `zenvio`)
@@ -138,7 +138,7 @@ The honest one-line verdict:
 | Framework | Next.js 15.5.28, App Router | Server components by default. Client components marked `"use client"`. |
 | UI | React 19.1.1, TypeScript 5.9.3 | One design system in `src/app/design-system.css` and `src/components/ds.tsx`. |
 | Runtime | Node.js 22.x (`engines`), Node 24 on Vercel | README allows 22 or 24. |
-| Database | Neon Postgres via `pg` 8.23.1 | Core records (`profiles`, `account`, `session`, `bookings`, `contacts`, `event_types`, `availability`) are in `public`. Operational tables are in `private`. |
+| Database | Neon Postgres via `pg` 8.23.1 | Core records (`profiles`, `account`, `session`, `user`, `bookings`, `contacts`, `event_types`, `availability`) are in `public`. Operational tables are in `private`. HQ tables are in `hq`. |
 | Auth | Better Auth 1.7.13 | HttpOnly cookies, Postgres-backed rate limits, email verification when a sender is configured. |
 | Payments | Stripe SDK 23.x | Subscriptions, Connect, marketplace, growth commerce. Separate webhook secrets per surface. |
 | Email | Resend | Durable queue in `private.delivery_jobs`. |
@@ -266,7 +266,7 @@ Browser → Next.js route (server component or /api handler)
 
 ### 7.3 Database conventions
 
-- Schema: `private`. Access is revoked from `anon` and `authenticated` roles for private tables.
+- Schemas: `public` for the Better Auth tables and core records, `private` for operations, `hq` for the executive layer. Most tables enable row-level security and revoke access from `anon` and `authenticated`; owner-scoped functions are the way in.
 - Migrations: `postgres/migrations/NNN_name.sql`, applied in filename order, checksummed.
 - **Never edit an applied migration.** Add a new file. Forward fixes only.
 - Some prefixes are duplicated (`034`, `037`, `095`, `096`, `110`, `111`). Files still apply in filename order. Do not renumber existing files.
@@ -281,7 +281,7 @@ Every async surface has three states: loading (skeleton), empty (explanation plu
 
 ## 8. Data model
 
-The database has 122 migrations. This is the shape, not every column.
+The database has 122 migration files and 277 tables: 10 in `public`, 234 in `private` and 33 in `hq`. Every table name is listed below. Columns are not.
 
 ### 8.1 Identity and accounts
 
@@ -319,7 +319,7 @@ Rules:
 
 - Signing link token is 256-bit, stored only as SHA-256.
 - Unsigned links expire after 14 days.
-- Signed content is immutable; a database trigger blocks update and delete of evidence.
+- Signed content is immutable. `private.protect_completed_evidence` blocks changes to a completed envelope (migration 044).
 - One atomic row lock prevents double signing.
 
 ### 8.5 Money
@@ -343,6 +343,64 @@ Rules:
 | HQ | `hq.departments`, `hq.agents`, `hq.objectives`, `hq.key_results`, `hq.projects`, `hq.tasks`, `hq.executions`, `hq.execution_steps`, `hq.approvals`, `hq.memory`, `hq.reports`, `hq.audit_logs`, `hq.provider_usage`, `hq.regulatory_sources`, `hq.compliance_items`, `hq.compliance_risks`, `hq.vendors`, `hq.decisions` |
 | Files | `private.stored_files`, `private.intake_uploads`, `private.profile_images` |
 
+### 8.7 Platform, access and operations
+
+`public.user`, `public.verification`, `public.rateLimit`, `private.platform_roles`, `private.staff_members`, `private.owner_bootstrap`, `private.auth_attempts`, `private.platform_settings`, `private.integration_secrets`, `private.request_limits`, `private.admin_audit_log`, `private.platform_alerts`, `private.incidents`, `private.system_events`.
+
+`private.early_access_signups` still exists, but the interest list is retired.
+
+### 8.8 AI, automation, jobs and notifications
+
+`private.ai_conversations`, `private.ai_messages`, `private.ai_actions`, `private.ai_usage`, `private.ai_user_limits`, `private.workflow_rules`, `private.workflow_runs`, `private.jobs`, `private.job_activity`, `private.job_runner_state`, `private.class_cleanup_jobs`, `private.notifications`, `private.notification_attempts`, `private.notification_preferences`, `private.push_subscriptions`.
+
+### 8.9 Email, SMS and messaging
+
+`private.email_outbox`, `private.email_suppressions`, `private.email_usage_events`, `private.inbound_email_receipts`, `private.sms_provider_connections`, `private.communication_templates`, `private.message_records`, `private.messaging_threads`, `private.thread_activity`.
+
+### 8.10 Billing extras
+
+`private.billing_addons`, `private.billing_addon_audit`, `private.billing_admin_operations`, `private.billing_catalog_versions`, `private.billing_change_dispatches`, `private.billing_coupon_audit`, `private.billing_sync_runs`, `private.financial_sync_runs`, `private.stripe_sandbox_events`, `private.stripe_sandbox_runs`, `private.subscription_credit_entries`, `private.subscription_usage_reservations`, `private.workspace_meter_overrides`, `private.envelope_overage_settings`, `private.appointment_payment_events`, `private.appointment_refunds`, `private.memberships`, `private.growth_provider_events`.
+
+### 8.11 Provider economics
+
+`private.provider_connection_health`, `private.provider_cost_budgets`, `private.provider_cost_manual_expenses`, `private.provider_cost_sync_state`, `private.provider_economic_events`, `private.provider_usage_reservations`, `private.provider_webhook_events`.
+
+### 8.12 Growth, reviews, links and analytics
+
+`private.reviews`, `private.review_requests`, `private.referral_codes`, `private.referral_redemptions`, `private.feedback`, `private.estimates`, `private.link_attribution`, `private.link_conversions`, `private.link_visitor_days`, `private.analytics_session_days`, `private.analytics_settings`, `private.analytics_visitor_days`.
+
+### 8.13 Branding, design, files and addresses
+
+`private.seasonal_branding`, `private.seasonal_branding_history`, `private.seasonal_theme_assets`, `private.seasonal_themes`, `private.brand_assets`, `private.design_proofs`, `private.profile_designs`, `private.profile_photos`, `private.accessibility_findings`, `private.addresses`, `private.smarty_api_errors`.
+
+### 8.14 Support
+
+`private.support_agents`, `private.support_attachments`, `private.support_business_hours`, `private.support_director_drafts`, `private.support_escalation_rules`, `private.support_kb_categories`, `private.support_kb_feedback`, `private.support_kb_media`, `private.support_kb_searches`, `private.support_kb_versions`, `private.support_kb_view_daily`, `private.support_mentions`, `private.support_notifications`, `private.support_sla_policies`, `private.support_team_members`, `private.support_teams`, `private.support_tech_escalations`, `private.support_templates`, `private.support_ticket_events`.
+
+### 8.15 Video
+
+`private.video_rooms`, `private.daily_room_usage`, `private.daily_participant_usage`, `private.daily_webhook_receipts`.
+
+### 8.16 Suppliers
+
+`private.supplier_activity`, `private.supplier_api_errors`, `private.supplier_contacts`, `private.supplier_integrations`, `private.supplier_order_events`, `private.supplier_orders`, `private.supplier_price_snapshots`, `private.supplier_products`, `private.supplier_shipments`, `private.supplier_submissions`, `private.supplier_sync_runs`, `private.supplier_variants`, `private.supplier_webhook_events`.
+
+### 8.17 Marketplace extras
+
+`private.marketplace_admin_alerts`, `private.marketplace_categories`, `private.marketplace_families`, `private.marketplace_order_activity`, `private.marketplace_order_emails`, `private.marketplace_pricing_rules`, `private.marketplace_webhook_events`.
+
+### 8.18 Identity extras
+
+`private.nfc_batches`, `private.nfc_batch_items`, `private.smart_card_activity`, `private.smart_profile_actions`, `private.smart_profile_attribution`, `private.smart_profile_leads`.
+
+### 8.19 Calendar and team scheduling extras
+
+`private.google_calendar_oauth`, `private.google_calendar_cleanup`, `private.microsoft_calendar_oauth`, `private.microsoft_calendar_subscriptions`, `private.team_event_types`, `private.team_event_staff`.
+
+### 8.20 HQ extras
+
+`hq.settings`, `hq.provider_models`, `hq.activity`, `hq.messages`, `hq.documents`, `hq.legal_documents`, `hq.legal_document_revisions`, `hq.campaigns`, `hq.prospects`, `hq.privacy_requests`, `hq.regulatory_checks`, `hq.regulatory_updates`, `hq.request_limits`, `hq.task_dependencies`, `hq.accessibility_reviews`.
+
 ---
 
 ## 9. Authentication, roles and access
@@ -355,17 +413,17 @@ Rules:
 | Staff | Own workspace, assigned records | Team invitation |
 | Administrator | Workspace settings and team management | Owner promotes |
 | Owner | Full workspace, billing, deletion | Account creator |
-| Zenvio staff | Delegated admin sections | `staffPermissions` in `admin-sections.ts` |
-| Master admin | Everything, including `/hq` | `MASTER_ADMIN_EMAIL` match, server-checked on every request |
+| Zenvio staff | Delegated admin sections only | A `staff` row in `private.platform_roles` with `staffPermissions` from `admin-sections.ts` |
+| Master admin | Everything, including `/hq` | A `master_admin` row in `private.platform_roles`, read by `public.current_platform_role()` on every request. `/api/owner/setup` creates the first row from `MASTER_ADMIN_EMAIL` |
 
 ### 9.2 Rules
 
 - `/hq` and `/api/hq` re-check master admin on every request. A hidden button is never the control.
-- Team management is never delegable.
+- Team management is never delegable in the Zenvio admin console. Inside a customer workspace, the `administrator` role includes the members permission by default.
 - Signed-in members of a Free plan can use the workspace. Paid surfaces return 403 with an upgrade message.
 - Guest links are scoped to one host and one record, rate-limited per IP, `no-referrer`, and revocable.
 - Password reset and email verification fail closed (503) when no mail sender is configured.
-- Isolated test fixtures require `ZENVIO_ISOLATED_FIXTURES=true` **and** loopback database and app URLs. A production hostname rejects the mode.
+- Isolated test fixtures require `ZENVIO_ISOLATED_FIXTURES=true` **and** loopback `DATABASE_URL` plus loopback `BETTER_AUTH_URL` or `NEXT_PUBLIC_APP_URL`. A production hostname rejects the mode.
 
 ---
 
@@ -379,15 +437,15 @@ Each row names the status, the surface, and the gate or gap. This is the section
 |---|---|---|---|
 | Public host page | Verified (earlier revision) | `/book/[host]` | Headline, business name, bio, accent color, active types. |
 | Booking flow | Verified (isolated + production earlier) | `/book/[host]/[event]` | Two steps, time zone, notes, phone, company, purpose. |
-| Availability engine | Verified (automated) | `src/lib/scheduling.mjs` | 15-minute slots, 2-hour notice, 90-day horizon, DST-safe. |
+| Availability engine | Verified (automated) | `src/lib/scheduling.mjs`, `src/lib/availability-rules.mjs` | Starts every 5, 10, 15, 20, 30 or 60 minutes; notice 0–10,080 minutes; window 1–365 days; up to 100 date exceptions; DST-safe. Defaults: 15 / 120 / 90. |
 | Double-booking guard | Verified (automated) | Postgres exclusion constraint | Two concurrent POSTs return `[201, 409]`. |
 | Cancellation | Verified | `/cancel`, `/api/cancel` | Private token; existing bookings stay valid after type deletion. |
 | Reschedule | Implemented | `/reschedule`, `/api/reschedule` | Host and guest paths; rechecks conflicts. |
 | Recurring bookings | Implemented, unverified live | `/api/bookings/recurring` | 2–5 free instances, atomic, DST rules, duplicate guard. |
 | Classes / group sessions | Implemented, unverified live | `/classes/[id]`, `/api/classes` | Transactional capacity, credit admission, cancellation recovery. |
-| Waitlists and cancellation offers | Implemented, unverified live | `/api/bookings/waitlists`, `/waitlist-offer` | 30-minute offers, not exclusive holds. `WAITLIST_OFFERS_ENABLED`. |
+| Waitlists and cancellation offers | Implemented, unverified live | `/api/bookings/waitlists`, `/waitlist-offer` | An offer expires 30 minutes after it is sent or 2 hours before the start, whichever is first. Not exclusive holds. `WAITLIST_OFFERS_ENABLED`. |
 | Attendance / no-show records | Implemented | `/api/bookings/attendance` | Ended owned appointments only. No automatic fee. |
-| Team booking | Verified (automated) | `/team/[organization]/[event]` | Round robin remains **not** implemented. |
+| Team booking | Verified (automated) | `/team/[organization]/[event]` | Round robin assignment: the next staff member in turn, with `last_assigned_at` written in the same transaction. |
 | Multi-location / travel buffers | Not started | — | No schema or rule. |
 | Paid recurring appointments | Not started | — | Booking checkout is separate. |
 | Widgets / mini-sites | Partial | `public/widget.js` | Floating booking button only. |
@@ -546,7 +604,7 @@ Each row names the status, the surface, and the gate or gap. This is the section
 /app/marketing        /app/growth            /app/growth/overview  /app/referrals
 /app/jobs             /app/identity          /app/identity/analytics
 /app/identity/cards   /app/identity/contacts /app/identity/design
-/app/identity/nfc     /app/identity/qr       /app/smart-cards
+/app/identity/qr       /app/smart-cards
 /app/smart-cards/nfc-studio
 ```
 
@@ -555,7 +613,7 @@ Each row names the status, the surface, and the gate or gap. This is the section
 ```
 /admin                /admin/analytics       /admin/assistant      /admin/billing
 /admin/branding/seasonal                     /admin/compliance
-/admin/economics      /admin/email-preview   /admin/entitlements   /admin/feedback
+/admin/email-preview   /admin/entitlements   /admin/feedback
 /admin/financial-intelligence                /admin/launch
 /admin/marketplace-tools                     /admin/nfc            /admin/operations
 /admin/preview        /admin/privacy         /admin/setup          /admin/smarty
@@ -583,6 +641,8 @@ These routes send the visitor elsewhere. They are not standalone pages.
 | `/c/[token]` | `route.ts` | Stable physical-card redirect to the live digital profile. |
 | `/l/[slug]` | `route.ts` | Tracked marketing link redirect with recorded click. |
 | `/early-access` | `page.tsx` | Retired interest list. Permanent redirect to `/sign-up`. |
+| `/admin/economics` | `page.tsx` | Redirect to `/admin/financial-intelligence?tab=provider-costs`. |
+| `/app/identity/nfc` | `page.tsx` | Redirect to `/app/smart-cards/nfc-studio`. |
 
 ---
 
@@ -599,18 +659,24 @@ These routes send the visitor elsewhere. They are not standalone pages.
 | Documents | `/api/documents`, `/api/envelopes`, `/api/envelope-sign`, `/api/envelope-overages`, `/api/sign`, `/api/pdf-templates` |
 | Billing | `/api/billing`, `/api/billing/webhook`, `/api/pricing`, `/api/subscription-enroll`, `/api/appointment-payments`, `/api/growth/*` |
 | Messaging | `/api/inbox`, `/api/messages`, `/api/messaging/consents`, `/api/messaging/resend`, `/api/messaging/telnyx`, `/api/messaging/twilio` |
-| Support | `/api/support`, `/api/help`, `/api/feedback` |
+| Support | `/api/support`, `/api/support/visitor`, `/api/help/feedback`, `/api/help/requests`, `/api/feedback` |
 | AI | `/api/assistant`, `/api/assistant/chat`, `/api/assistant/actions`, `/api/hq` |
-| Identity | `/api/nfc`, `/api/smart-profiles`, `/api/profile-design`, `/api/profile/photo` |
+| Identity | `/api/nfc/tags`, `/api/nfc/batches`, `/api/nfc/operations`, `/api/smart-profiles`, `/api/profile-design`, `/api/profile/photo` |
 | Marketplace | `/api/marketplace`, `/api/marketplace/orders`, `/api/marketplace/artwork`, `/api/marketplace/image`, `/api/marketplace/webhook` |
 | Admin | `/api/admin`, `/api/admin/*` (52 route files in total), `/api/admin/launch/*` |
 | Jobs | `/api/jobs` (`?hq=1` drains HQ), `/api/cron/*` |
 | Files | `/api/files`, `/api/uploads`, `/api/intake`, `/api/portal/[token]`, `/api/portal/links` |
 | Analytics | `/api/analytics/*` (`/l/[slug]` is a redirect route outside `/api`) |
+| Video | `/api/video/*` |
+| Branding | `/api/branding/*` |
+| Reviews | `/api/reviews/*` |
+| Address | `/api/address/*` |
+| Marketing | `/api/marketing/*` |
+| Other | `/api/health`, `/api/version`, `/api/owner/setup`, `/api/workflows`, `/api/work-orders`, `/api/service-requests`, `/api/teams`, `/api/subscription-preview`, `/api/classes/enroll`, `/api/bookings/edit`, `/api/bookings/waitlists/offer` |
 
 Handler conventions:
 
-- Read routes check the session. Mutations add `sameOrigin`.
+- Signed-in read routes check the session. Public reads (`/api/health`, `/api/config`) do not. Mutations add `sameOrigin`, except the guest handlers `/api/help/requests` and `/api/support/visitor`, which use a rate limit and a honeypot.
 - Master admin routes add `adminSession` plus the permission for that section.
 - Guest token routes rate-limit per IP and check token scope.
 - Money and capacity mutations open a transaction and lock rows.
@@ -657,6 +723,8 @@ Definition: `src/lib/pricing-catalog.mjs`, catalog id `2026-11-v4`.
 
 Free also includes 30 appointments, 2 service types and 1 booking page. Annual billing is charged once, but allowances are still granted each month. Extra seats add members, never allowances.
 
+Other catalog allowances, Free / Starter / Professional / Team: e-sign envelopes 0 / 5 / 20 / 50; API calls 0 / 0 / 5,000 / 20,000; booking pages 1 / 3 / unlimited / unlimited. Enterprise is negotiated for each item.
+
 ### 13.4 Feature gates
 
 `src/lib/feature-matrix.mjs` is the authority. Enforcement types: `capacity`, `allowance`, `plan`.
@@ -672,7 +740,8 @@ Free also includes 30 appointments, 2 service types and 1 booking page. Annual b
 | Verified reviews | Professional | plan |
 | Advanced client portal | Professional | plan |
 | Growth tools and balances | Professional | plan |
-| Campaigns and analytics | Professional | plan |
+| Campaign reporting and attribution | Professional | plan |
+| Advanced identity and booking analytics | Professional | plan |
 | Team workspace and roles | Team | plan |
 
 Advertised but not separately enforced (listed in `PENDING_PLAN_GATES`): marketplace studio and authenticated API access. Do not claim these are gated.
@@ -689,6 +758,7 @@ Checkout opens only when **all** hold:
 6. Stripe sandbox acceptance is recorded.
 7. Billing lifecycle acceptance is recorded (each record within 30 days).
 8. The billing settings row has the persisted enrollment switch on.
+9. The Stripe webhook endpoint exists, is enabled and covers all 16 required events (`webhookCoverageProblem` in `src/lib/billing-readiness.ts`).
 
 Add-ons add a further gate: `ADDON_BILLING_VALIDATED=true`.
 
@@ -709,7 +779,7 @@ Do not advertise an add-on as purchasable while `available` is false.
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | Postgres connection (pooled). |
-| `DATABASE_URL_UNPOOLED` | Migrations and long transactions. |
+| `DATABASE_URL_UNPOOLED` | Direct (unpooled) connection, read by the billing catalog script. Migrations use `DATABASE_URL`. |
 | `BETTER_AUTH_SECRET` | Session signing. |
 | `BETTER_AUTH_URL` | Auth base URL. |
 | `NEXT_PUBLIC_APP_URL` | Absolute links in email and redirects. |
@@ -719,17 +789,22 @@ Do not advertise an add-on as purchasable while `available` is false.
 
 ### 14.2 Optional provider variables
 
-Email: `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `AUTH_EMAIL_FROM`, `BOOKING_EMAIL_FROM`.
+Email: `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `AUTH_EMAIL_FROM`, `BOOKING_EMAIL_FROM`, `RESEND_INBOUND_DOMAIN`, `RESEND_INBOUND_DOMAIN_VERIFIED`.
 Stripe: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_SANDBOX_SECRET_KEY`, `STRIPE_SANDBOX_WEBHOOK_SECRET`, `STRIPE_CONNECT_WEBHOOK_SECRET`, `STRIPE_MARKETPLACE_WEBHOOK_SECRET`, `STRIPE_GROWTH_WEBHOOK_SECRET`.
 Google: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
 Microsoft: `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`.
 SMS: `TELNYX_API_KEY`, `TELNYX_PUBLIC_KEY`, `TWILIO_*`.
-Video: `DAILY_API_KEY`, `DAILY_WEBHOOK_HMAC`.
-AI: `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `CLOUDFLARE_AI_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
-Suppliers: `GELATO_API_KEY`, `PRINTFUL_API_KEY`.
-Files: `R2_*`, `UPLOAD_SCANNER_URL`, `UPLOAD_SCANNER_KEY`.
-Addresses: `SMARTY_AUTH_ID`, `SMARTY_AUTH_TOKEN`, `SMARTY_EMBEDDED_KEY`.
-Scheduling: `CRON_SECRET`, `JOB_SCHEDULER_PROVIDER`.
+Video: `DAILY_API_KEY`, `DAILY_WEBHOOK_HMAC`, `DAILY_PARTICIPANT_MINUTE_MICROS`, `DAILY_WORKSPACE_CAP_MICROS`, `DAILY_MONTHLY_CAP_MICROS`.
+AI: `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `CLOUDFLARE_AI_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `HQ_QUOTA_COOLDOWN_SECONDS`, `HQ_SKIP_MODEL_DISCOVERY`.
+Suppliers: `GELATO_API_KEY`, `PRINTFUL_API_KEY`, `PRINTFUL_CATALOG_ENABLED`.
+Files: `R2_*`, `R2_PRIVATE_BUCKET_VERIFIED`, `UPLOAD_SCANNER_URL`, `UPLOAD_SCANNER_KEY`.
+Addresses: `SMARTY_AUTH_ID`, `SMARTY_AUTH_TOKEN`, `SMARTY_EMBEDDED_KEY`, `SMARTY_ALLOW_LIVE`.
+Scheduling: `CRON_SECRET`, `JOB_SCHEDULER_PROVIDER`, `JOB_SCHEDULER_CONFIGURED`.
+Bot protection: `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`.
+Push: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`.
+Money tuning: `BILLING_PAST_DUE_GRACE_DAYS`, `CONNECT_FEE_BPS`.
+Wallet: `SMART_CARDS_APPLE_WALLET_ENABLED`, `SMART_CARDS_GOOGLE_WALLET_ENABLED`.
+Platform: `VERCEL_ENV`, `VERCEL_GIT_COMMIT_SHA`, `VERCEL_DEPLOYMENT_ID`, `NEXT_BUILD_ID`.
 
 ### 14.3 Vault
 
@@ -741,7 +816,7 @@ Scheduling: `CRON_SECRET`, `JOB_SCHEDULER_PROVIDER`.
 
 | Flag | Default | Source | Controls |
 |---|---|---|---|
-| `BILLING_CHECKOUT_ENABLED` | `false` | Environment | Holding switch for paid checkout. |
+| `BILLING_CHECKOUT_ENABLED` | `false` | Environment | Holds paid actions in `/api/billing` and reports in billing readiness. Subscription checkout also needs the `launch_controls.checkoutEnabled` setting. |
 | `BILLING_VALIDATED` | `false` | Environment | Stripe test-mode acceptance for the catalog. |
 | `ADDON_BILLING_VALIDATED` | `false` | Environment | Add-on purchase and fulfillment. |
 | `APPOINTMENT_PAYMENTS_ENABLED` | off | Environment | Connect deposits and final payments. |
@@ -756,19 +831,37 @@ Scheduling: `CRON_SECRET`, `JOB_SCHEDULER_PROVIDER`.
 | `R2_STORAGE_ENABLED` | off | Environment | R2 private storage. |
 | `RESEND_INBOUND_ENABLED` | off | Environment | Inbound email replies. |
 | `ZENVIO_ISOLATED_FIXTURES` | off | Environment | Test-only signup fixtures; loopback guard. |
+| `R2_PRIVATE_BUCKET_VERIFIED` | off | Environment | Proves the private R2 bucket was checked. `R2_STORAGE_ENABLED` alone is not enough. |
+| `RESEND_INBOUND_DOMAIN_VERIFIED` | off | Environment | Proves the inbound email domain was checked. |
+| `PRINTFUL_CATALOG_ENABLED` | off | Environment | Printful read-only catalog. |
+| `SMARTY_ALLOW_LIVE` | off | Environment | Live US address validation. |
+| `SMART_CARDS_APPLE_WALLET_ENABLED` | off | Environment | Apple Wallet passes. |
+| `SMART_CARDS_GOOGLE_WALLET_ENABLED` | off | Environment | Google Wallet passes. |
+| `JOB_SCHEDULER_CONFIGURED` | off | Environment | Records that a scheduler drains jobs. |
+| `HQ_SKIP_MODEL_DISCOVERY` | off | Environment | Skips provider model discovery when it is `1`. |
 | `GOOGLE_EXTERNAL_EDITING_ENABLED` + `GOOGLE_EXTERNAL_EDITING_VALIDATED` | off | Environment | Google Calendar external edits. Both must be `true`. |
 | `MICROSOFT_EXTERNAL_EDITING_ENABLED` + `MICROSOFT_EXTERNAL_EDITING_VALIDATED` | off | Environment | Microsoft Calendar external edits. Both must be `true`. |
 
-Every flag in this table is read from `process.env`. A change needs a new deployment.
+Every flag in this table is read from `process.env` by name. A change needs a new deployment.
+
+`HQ_PAID_AI_ENABLED` is not a switch. If it exists with any value, the HQ gateway refuses to call any AI provider.
+
+Tuning variables, not gates: `HQ_QUOTA_COOLDOWN_SECONDS` (900), `BILLING_PAST_DUE_GRACE_DAYS` (7, clamp 1–90), `CONNECT_FEE_BPS` (0), `DAILY_PARTICIPANT_MINUTE_MICROS`, `DAILY_WORKSPACE_CAP_MICROS`, `DAILY_MONTHLY_CAP_MICROS` (all 0).
 
 These admin-editable switches live in `private.platform_settings`. They change without a deployment:
 
 | Settings key | Fields | Controls |
 |---|---|---|
 | `billing` | `enrollmentEnabled` | Paid enrollment. It also needs `BILLING_VALIDATED=true`. |
-| `launch_controls` | `signupEnabled`, `waitlistEnabled`, `invitationOnly`, `checkoutEnabled`, `maintenance`, `bannerEnabled`, `features.smartCards`, `features.growth`, `features.assistant` | Signup, waitlist page, maintenance mode, launch banner, module visibility. |
+| `launch_controls` | `signupEnabled`, `waitlistEnabled`, `invitationOnly`, `checkoutEnabled`, `maintenance`, `bannerEnabled`, `banner`, `launchDate`, `features.smartCards`, `features.growth`, `features.assistant` | Signup, waitlist page, maintenance mode, launch banner, subscription checkout (`checkoutEnabled`), module visibility. |
 | `integration_features` | `sms`, `microsoft_calendar`, `supplier_sync`, `ai_actions` | Platform suspend switches. Each one is off until an admin turns it on. |
-| `marketplace` | `visible` | Public marketplace visibility. |
+| `marketplace` | `visible`, `checkoutEnabled` | Public marketplace visibility and marketplace checkout. |
+| `ai_assistant` | `enabled`, `dailyRequests` (60), `monthlyTokens` (3,000,000) | Assistant switch and limits. |
+| `nfc_studio` | `enabled` (on by default) | NFC Studio. |
+| `web_push_vapid` | `publicKey`, `privateKeySealed`, `subject` | Web push keys. |
+| `platform_social_links` | list, maximum 8 | Social links in the public footer. |
+
+Environment-scoped keys in the same table: `smarty:<environment>`, `launch_ai:<environment>`, `provider_budget:<environment>:<provider>`.
 
 A settings switch never replaces a provider key or a validation flag. A flag being present is not acceptance evidence. Each gate names the test that must be recorded before it opens.
 
@@ -802,7 +895,7 @@ Rules:
 
 ### 16.3 Mobile and accessibility
 
-- One nav-height variable drives fixed surfaces.
+- Fixed surfaces sit above the bottom navigation. Their offsets are literal CSS values; `--shell-bottom-nav` is the only shell nav variable.
 - Inputs render at 16 px minimum to stop iOS Safari zoom.
 - Safe-area insets are respected in the installed PWA.
 - Target WCAG 2.2 AA. No automated engine or screen-reader run is recorded; do not claim conformance.
@@ -822,7 +915,7 @@ Rules:
 | Fixtures and helpers | `tests/support/*` | n/a |
 | Accessibility scan data | `docs/qa/accessibility-scan.json` | n/a |
 
-Suite size has grown past 750 unit tests. Use the count printed by your own run; do not copy an old number.
+The unit suite is large: 107 `*.test.mjs` files. Use the count printed by your own run; do not copy an old number.
 
 ### 17.2 What a check must prove
 
@@ -857,7 +950,7 @@ Ordered by risk. These are the items a new model should not assume are done.
 
 6. No application error monitoring or alerting.
 7. No backup/PITR restore drill.
-8. No uptime, Neon or deployment monitor in System Health.
+8. No uptime, Neon or deployment monitor. `/hq/health` shows application state; `/api/admin/alerts` shows platform alerts.
 9. Analytics needs wider server instrumentation and a scheduled retention purge. Product and communications views can read zero.
 
 ### 18.3 Legal and compliance
@@ -870,7 +963,7 @@ Ordered by risk. These are the items a new model should not assume are done.
 ### 18.4 Product scope
 
 14. Multi-location, travel buffers and service areas.
-15. Round robin, exclusive waitlist holds, paid recurring appointments, automatic no-show fees.
+15. Exclusive waitlist holds, paid recurring appointments, automatic no-show fees.
 16. Two-way external calendar editing. Microsoft parity with Google.
 17. Contact import, merge and full editing.
 18. Public developer API and API credentials.
@@ -890,6 +983,7 @@ Newest first. Add one row per merged change that alters behaviour, routes, schem
 
 | Date | Area | Change | Evidence | Status |
 |---|---|---|---|---|
+| 2026-12-12 | Document | Full audit against `ad9d442`: every table, route, flag, allowance and command re-checked; all 277 tables named | Scripts over `postgres/migrations`, `src/app`, `src/lib` | Verified (static) |
 | 2026-12-12 | Tests | Disposable integration fixtures so pull requests can pass | PR #116, author report | Implemented |
 | 2026-12-12 | HQ | Admin-managed provider models (migration 117); on-demand director reply (migration 118) | Build, mocked provider tests | Implemented, unverified live |
 | 2026-12-12 | Navigation | Collapsible sidebar groups; choice kept in a cookie (`src/lib/nav-preferences.ts`) | Build, source | Implemented |
