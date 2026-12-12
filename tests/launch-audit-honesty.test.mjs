@@ -16,7 +16,14 @@ test("v4 public pricing does not deep-link unenrollable plan ids while preview-o
   assert.match(v4, /const href = signupOpen \? "\/sign-up" : joinHref/);
   assert.doesNotMatch(v4, /`\/sign-up\?plan=\$\{offer\.id\}`/);
   assert.doesNotMatch(v4, /\?plan=\$\{offer\.id\}/);
-  assert.match(home, /previewOnly=\{pricingSurface\.previewOnly\}/);
+  // The landing page shows its own plan cards; they may only link signup when
+  // registration is open, and never deep-link a plan id.
+  assert.match(home, /signupOpen=\{publicRegistrationOpen\(controls\)\}/);
+  const landingPricing = read("src/components/landing/pricing-plans.tsx");
+  assert.match(landingPricing, /const ctaHref = signupOpen \?/);
+  assert.ok(landingPricing.includes('const ctaHref = signupOpen ? "/sign-up" : joinHref;'));
+  assert.doesNotMatch(landingPricing, /\?plan=/);
+  assert.doesNotMatch(home, /\?plan=/);
   assert.match(pricing, /previewOnly=\{surface\.previewOnly\}/);
 });
 

@@ -47,9 +47,8 @@ function PasswordField({
 
 export function SignupUnavailable({
   invitationOnly,
-  waitlistEnabled,
   maintenance,
-}: Pick<LaunchControls, "invitationOnly" | "waitlistEnabled" | "maintenance">) {
+}: Pick<LaunchControls, "invitationOnly" | "maintenance">) {
   const title = maintenance
     ? "Registration is temporarily unavailable."
     : invitationOnly
@@ -78,12 +77,6 @@ export function SignupUnavailable({
           <p className="auth-switch">
             Already have a workspace? <Link href="/sign-in">Sign in</Link>
           </p>
-          {waitlistEnabled && (
-            <p className="auth-switch">
-              Want a reminder when access opens?{" "}
-              <Link href="/early-access">Join the interest list</Link>
-            </p>
-          )}
           <p className="legal-note">
             Have a team invitation? Open the private link from your email. It still works while public signup is off.
           </p>
@@ -497,9 +490,11 @@ export function AuthForm({
             ) : (
               <>
                 New around here?{" "}
-                <Link href={signupOpen ? "/sign-up" : "/early-access"}>
-                  {signupOpen ? "Create an account" : "Join the interest list"}
-                </Link>
+                {signupOpen ? (
+                  <Link href="/sign-up">Create an account</Link>
+                ) : (
+                  <span>New accounts open when registration resumes.</span>
+                )}
               </>
             )}
           </p>

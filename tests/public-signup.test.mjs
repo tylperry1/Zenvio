@@ -43,17 +43,23 @@ test("signup form is the Better Auth workspace flow with confirmation and partne
   assert.match(form, /\/privacy/);
 });
 
-test("pricing CTAs follow public registration instead of the waitlist", () => {
+test("no public page can fall back to the retired waitlist", () => {
   const pricing = read("src/components/public-pricing.tsx");
   const home = read("src/app/page.tsx");
   const page = read("src/app/pricing/page.tsx");
-  const waitlist = read("src/components/early-access-form.tsx");
+  const header = read("src/components/public-site-header.tsx");
+  const signup = read("src/app/sign-up/page.tsx");
   assert.match(pricing, /signupOpen/);
   assert.match(pricing, /const href = signupOpen \? "\/sign-up" : joinHref/);
   assert.doesNotMatch(pricing, /Reserve before launch/);
   assert.match(home, /signupOpen=\{publicRegistrationOpen\(controls\)\}/);
   assert.match(page, /signupOpen=\{signupOpen\}/);
-  assert.match(waitlist, /signupOpen\?"\/sign-up":"\/demo"/);
+  for (const file of [pricing, home, page, header, signup]) {
+    assert.doesNotMatch(file, /\/early-access/, "a public page must not link the retired waitlist");
+    assert.doesNotMatch(file, /Join the interest list/);
+  }
+  assert.equal(fs.existsSync("src/components/early-access-form.tsx"), false);
+  assert.equal(fs.existsSync("src/app/early-access/page.tsx"), true);
 });
 
 test("launch migration opens public signup without touching checkout or waitlist rows", () => {

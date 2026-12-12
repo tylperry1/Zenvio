@@ -251,8 +251,10 @@ test("homepage and pricing page share the public pricing surface", () => {
   const home = fs.readFileSync("src/app/page.tsx", "utf8");
   const pricing = fs.readFileSync("src/app/pricing/page.tsx", "utf8");
   const api = fs.readFileSync("src/app/api/pricing/route.ts", "utf8");
-  assert.match(home, /publicPricingSurface/);
-  assert.match(home, /PublicPricing/);
+  // The landing page renders its own plan cards, which read the same catalog
+  // the pricing page and the billing API build their surface from.
+  assert.match(home, /PricingPlans/);
+  assert.match(fs.readFileSync("src/components/landing/pricing-plans.tsx", "utf8"), /pricing-catalog\.mjs/);
   assert.match(pricing, /publicPricingSurface/);
   assert.match(api, /publicPricingSurface/);
 });

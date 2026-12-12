@@ -12,7 +12,6 @@ const PUBLIC_PATHS = [
   /^\/help\/?$/,
   // Authentication pages deliberately have no floating chat: on phones the
   // launcher covered the optional referral field and short auth screens.
-  /^\/early-access\/?$/,
   /^\/privacy\/?$/,
   /^\/terms\/?$/,
   /^\/demo(\/|$)/,

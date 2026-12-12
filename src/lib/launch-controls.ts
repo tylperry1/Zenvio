@@ -5,7 +5,9 @@ export function publicRegistrationOpen(controls: LaunchControls) {
   return controls.signupEnabled && !controls.invitationOnly && !controls.maintenance;
 }
 export async function launchControls():Promise<LaunchControls>{
- if(!databaseConfigured())return {...launchDefaults,signupEnabled:false};
+ // No settings row is not the same as a closed signup: the product is open,
+ // so the public site keeps its account calls to action in this state.
+ if(!databaseConfigured())return {...launchDefaults};
  const row=(await getPool().query("SELECT value FROM private.platform_settings WHERE key='launch_controls'")).rows[0]?.value;
  return {...launchDefaults,...row,features:{...launchDefaults.features,...row?.features}};
 }
