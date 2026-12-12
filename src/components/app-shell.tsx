@@ -14,7 +14,6 @@ import {
   extraCrumbLabels,
   isGroupOpen,
   mobileNavItems,
-  navGroupIdFor,
   navGroupLabel,
   navHref,
   navItemLabel,
@@ -120,16 +119,12 @@ function NavGroup({
 function Navigation({
   access,
   savedGroups,
-  sessionGroups,
   onToggleGroup,
-  onActiveGroup,
   onNavigate,
 }: {
   access: ShellAccess;
   savedGroups: NavGroupState;
-  sessionGroups: NavGroupState;
   onToggleGroup: (id: string, next: boolean) => void;
-  onActiveGroup: (id: string) => void;
   onNavigate: () => void;
 }) {
   const pathname = usePathname();
@@ -139,12 +134,6 @@ function Navigation({
     section: params.get("section"),
   });
   const groups = visibleNavGroups(navContext(access));
-  // The group that holds the current page is always reachable: a direct visit
-  // to a nested route opens its parent without opening anything else.
-  useEffect(() => {
-    const owner = navGroupIdFor(current);
-    if (owner) onActiveGroup(owner);
-  }, [current]);
   return (
     <>
       {groups.map((group) => (
@@ -153,7 +142,7 @@ function Navigation({
           group={group}
           access={access}
           current={current}
-          open={isGroupOpen(group, current, { session: sessionGroups, saved: savedGroups })}
+          open={isGroupOpen(group, current, savedGroups)}
           onToggle={(next) => onToggleGroup(group.id, next)}
           onNavigate={onNavigate}
         />
@@ -265,14 +254,12 @@ function MobileMore({
   access,
   open,
   savedGroups,
-  sessionGroups,
   onToggleGroup,
   onClose,
 }: {
   access: ShellAccess;
   open: boolean;
   savedGroups: NavGroupState;
-  sessionGroups: NavGroupState;
   onToggleGroup: (id: string, next: boolean) => void;
   onClose: () => void;
 }) {
@@ -328,7 +315,7 @@ function MobileMore({
                 group={group}
                 access={access}
                 current={current}
-                open={isGroupOpen(group, current, { session: sessionGroups, saved: savedGroups })}
+                open={isGroupOpen(group, current, savedGroups)}
                 onToggle={(next) => onToggleGroup(group.id, next)}
                 onNavigate={onClose}
               />
@@ -448,20 +435,14 @@ export function AppShell({
   // exposes it once, under Business, and the page's own tabs handle the rest.
   const access: ShellAccess = { demo, trade: jobs, marketplace, role, features, admin };
   const routePath = usePathname();
-  // Saved choices paint on the first frame; session choices keep a group open
-  // for the rest of the visit even when the customer leaves that group.
+  // The saved choice paints on the first frame and survives the next visit.
   const [savedGroups, setSavedGroups] = useState<Record<string, boolean>>(navState);
-  const [sessionGroups, setSessionGroups] = useState<Record<string, boolean>>({});
   function toggleGroup(id: string, next: boolean) {
-    setSessionGroups((state) => ({ ...state, [id]: next }));
     setSavedGroups((state) => {
       const merged = { ...state, [id]: next };
       saveNavGroupState(merged as NavGroupState);
       return merged;
     });
-  }
-  function openActiveGroup(id: string) {
-    setSessionGroups((state) => (state[id] ? state : { ...state, [id]: true }));
   }
   const [open, setOpen] = useState(false);
   const [more, setMore] = useState(false);
@@ -576,9 +557,7 @@ export function AppShell({
             <Navigation
               access={access}
               savedGroups={savedGroups}
-              sessionGroups={sessionGroups}
               onToggleGroup={toggleGroup}
-              onActiveGroup={openActiveGroup}
               onNavigate={() => setOpen(false)}
             />
           </Suspense>
@@ -729,7 +708,6 @@ export function AppShell({
           access={access}
           open={more}
           savedGroups={savedGroups}
-          sessionGroups={sessionGroups}
           onToggleGroup={toggleGroup}
           onClose={() => setMore(false)}
         />

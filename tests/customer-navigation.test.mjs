@@ -282,9 +282,6 @@ test("group state opens only the active group and follows the saved choice", () 
   // A direct visit to a nested route opens its parent and nothing else.
   assert.equal(nav.isGroupOpen(business, "services", {}), true);
   assert.equal(nav.isGroupOpen(connected, "services", {}), false);
-  assert.equal(nav.navGroupIdFor("services"), "business");
-  assert.equal(nav.navGroupIdFor("overview"), "workspace");
-  assert.equal(nav.navGroupIdFor("feedback"), "");
 
   // Defaults hold when the page lives elsewhere: Workspace and Account stay
   // open, Business and Connected stay closed until asked for.
@@ -293,13 +290,10 @@ test("group state opens only the active group and follows the saved choice", () 
   assert.equal(nav.isGroupOpen(connected, "calendar", {}), false);
   assert.equal(nav.isGroupOpen(groups.find((group) => group.id === "account"), "calendar", {}), true);
 
-  // A saved choice wins, and a session choice wins over the saved one.
-  assert.equal(nav.isGroupOpen(business, "calendar", { saved: { business: true } }), true);
-  assert.equal(nav.isGroupOpen(workspace, "calendar", { saved: { workspace: false } }), false);
-  assert.equal(nav.isGroupOpen(business, "calendar", { saved: { business: false }, session: { business: true } }), true);
-  // A group the customer opened stays open after they navigate away from it.
-  assert.equal(nav.isGroupOpen(business, "calendar", { session: { business: true } }), true);
-  assert.equal(nav.isGroupOpen(business, "calendar", { session: { business: false } }), false);
+  // A saved choice wins over both the current page and the default.
+  assert.equal(nav.isGroupOpen(business, "calendar", { business: true }), true);
+  assert.equal(nav.isGroupOpen(workspace, "calendar", { workspace: false }), false);
+  assert.equal(nav.isGroupOpen(business, "services", { business: false }), false);
 });
 
 test("saved navigation preferences survive a round trip and ignore bad input", () => {
