@@ -277,6 +277,11 @@ export function ProvidersView({
                       settings.model_secondary === row.model;
                     const probeKey = `${row.provider}:${row.model}`;
                     const probe = probes[probeKey];
+                    // Gemini is curated in code, so its catalog is activatable as
+                    // is. A Groq model must be confirmed by Groq's own list.
+                    const selectable =
+                      row.status === "available" ||
+                      (row.provider === "gemini" && row.status === "unverified");
                     return (
                       <tr key={probeKey}>
                         <td>{providerName(row.provider)}</td>
@@ -311,7 +316,7 @@ export function ProvidersView({
                               className="hq-button sm"
                               disabled={
                                 isPrimary ||
-                                row.status !== "available" ||
+                                !selectable ||
                                 action.pending === `activate:${probeKey}`
                               }
                               onClick={() =>

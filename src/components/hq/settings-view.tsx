@@ -328,8 +328,12 @@ function GatewayForm({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const modelsFor = (value: string) =>
-    gateway.providers.find((item) => item.provider === value)?.freeModels || [];
+  // A model activated from the live catalog must stay visible here even when it
+  // is not part of the static allowlist.
+  const modelsFor = (value: string, current?: string) => {
+    const list = gateway.providers.find((item) => item.provider === value)?.freeModels || [];
+    return current && !list.includes(current) ? [current, ...list] : list;
+  };
 
   async function save() {
     setPending(true);
@@ -388,7 +392,7 @@ function GatewayForm({
         <label className="hq-field">
           <span>Primary model (free allowlist)</span>
           <select value={model} onChange={(event) => setModel(event.target.value)}>
-            {modelsFor(provider).map((value) => (
+            {modelsFor(provider, model).map((value) => (
               <option key={value} value={value}>
                 {value}
               </option>
@@ -423,7 +427,7 @@ function GatewayForm({
             onChange={(event) => setSecondaryModel(event.target.value)}
             disabled={!secondary}
           >
-            {modelsFor(secondary).map((value) => (
+            {modelsFor(secondary, secondaryModel).map((value) => (
               <option key={value} value={value}>
                 {value}
               </option>
