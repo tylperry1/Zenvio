@@ -246,12 +246,74 @@ test("settings present one organized directory of implemented surfaces only", ()
   assert.equal(fs.existsSync("src/app/app/settings/page.tsx"), false);
 });
 
+test("all four groups render one disclosure component with a button heading", () => {
+  // No group may use <details>/<summary> or a plain heading again: one
+  // component renders the heading, the chevron and the animated panel.
+  assert.doesNotMatch(shell, /<details|<summary>/);
+  assert.ok((shell.match(/<NavGroup/g) || []).length >= 2, "rail and mobile drawer share the component");
+  for (const label of ["Workspace", "Business", "Connected", "Account"]) {
+    assert.ok(nav.customerNavGroups.some((group) => group.label === label), label);
+  }
+  assert.match(shell, /className="shell-nav-heading"/);
+  assert.match(shell, /aria-controls=\{panel\}/);
+  assert.match(shell, /data-open=\{open \? "true" : "false"\}/);
+  const css = fs.readFileSync("src/app/shell.css", "utf8");
+  for (const rule of [".shell-nav-heading", ".shell-nav-items", '.shell-nav-group[data-open="true"] .shell-nav-items']) {
+    assert.ok(css.includes(rule), `missing ${rule}`);
+  }
+  assert.match(css, /grid-template-rows: 0fr/);
+  assert.match(css, /grid-template-rows: 1fr/);
+  // One chevron direction, shared by every group.
+  assert.match(css, /\.shell-nav-heading svg \{[^}]*rotate\(-90deg\)/);
+  assert.doesNotMatch(css, /rotate\(180deg\)/);
+  // The rail palette is declared once instead of being overridden per file.
+  assert.equal((css.match(/--nav-active:/g) || []).length, 1);
+  assert.doesNotMatch(fs.readFileSync("src/app/rebrand.css", "utf8"), /body \.shell-nav-group a/);
+  assert.doesNotMatch(fs.readFileSync("src/app/workspace-design.css", "utf8"), /shell-nav-group a\.active/);
+});
+
+test("group state opens only the active group and follows the saved choice", () => {
+  const groups = nav.customerNavGroups;
+  const business = groups.find((group) => group.id === "business");
+  const workspace = groups.find((group) => group.id === "workspace");
+
+  const connected = groups.find((group) => group.id === "connected");
+
+  // A direct visit to a nested route opens its parent and nothing else.
+  assert.equal(nav.isGroupOpen(business, "services", {}), true);
+  assert.equal(nav.isGroupOpen(connected, "services", {}), false);
+
+  // Defaults hold when the page lives elsewhere: Workspace and Account stay
+  // open, Business and Connected stay closed until asked for.
+  assert.equal(nav.isGroupOpen(workspace, "calendar", {}), true);
+  assert.equal(nav.isGroupOpen(business, "calendar", {}), false);
+  assert.equal(nav.isGroupOpen(connected, "calendar", {}), false);
+  assert.equal(nav.isGroupOpen(groups.find((group) => group.id === "account"), "calendar", {}), true);
+
+  // A saved choice wins over both the current page and the default.
+  assert.equal(nav.isGroupOpen(business, "calendar", { business: true }), true);
+  assert.equal(nav.isGroupOpen(workspace, "calendar", { workspace: false }), false);
+  assert.equal(nav.isGroupOpen(business, "services", { business: false }), false);
+});
+
+test("saved navigation preferences survive a round trip and ignore bad input", () => {
+  const prefs = loadTs("src/lib/nav-preferences.ts");
+  assert.equal(prefs.NAV_GROUPS_COOKIE, "zenvio_nav_groups");
+  const saved = { workspace: true, business: false, connected: true };
+  assert.deepEqual(prefs.parseNavGroupState(encodeURIComponent(prefs.serializeNavGroupState(saved))), saved);
+  assert.deepEqual(prefs.parseNavGroupState(prefs.serializeNavGroupState(saved)), saved);
+  assert.deepEqual(prefs.parseNavGroupState(null), {});
+  assert.deepEqual(prefs.parseNavGroupState("not-json"), {});
+  assert.deepEqual(prefs.parseNavGroupState('{"workspace":"yes","unknown":true}'), {});
+  assert.equal(prefs.serializeNavGroupState({}), "{}");
+});
+
 test("the shell keeps accessibility affordances for its new surfaces", () => {
   assert.match(shell, /aria-label="Open navigation"/);
   assert.match(shell, /aria-controls="workspace-more-navigation"/);
   assert.match(shell, /event\.key === "Escape"/);
   assert.match(shell, /closeRef\.current\?\.focus\(\)/);
-  assert.match(shell, /<summary>/);
+  assert.match(shell, /aria-expanded=\{open\}/);
   const css = fs.readFileSync("src/app/shell.css", "utf8");
   assert.match(css, /:focus-visible/);
   assert.match(css, /prefers-reduced-motion/);

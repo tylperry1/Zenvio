@@ -1172,6 +1172,9 @@
 @media (max-width: 640px) {
   .vc-grid { grid-template-columns: 1fr; }
   .vc-launcher { right: max(14px, env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); height: 46px; padding: 0 16px; }
+  /* Inside the app shell the launch button must clear the phone navigation bar
+     instead of covering its last destination. */
+  body:has(.shell-bottom-nav) .vc-launcher { bottom: calc(var(--shell-bottom-nav, 0px) + 14px); }
   /* Lift the panel above the iOS keyboard (which does not resize the layout
      viewport) and keep it inside the safe area on a notched iPhone. */
   .vc-panel { left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); bottom: max(12px, calc(100dvh - var(--app-vv-top, 0px) - var(--app-vvh, 100dvh) + env(safe-area-inset-bottom))); top: auto; width: auto; max-height: calc(var(--app-vvh, 100dvh) - 24px - env(safe-area-inset-bottom)); }

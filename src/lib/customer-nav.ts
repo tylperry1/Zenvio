@@ -202,6 +202,23 @@ export function visibleNavGroups(ctx: CustomerNavContext = {}) {
     .filter((group) => group.items.length > 0);
 }
 
+/**
+ * Should a group render open?
+ *
+ * A saved choice wins. Without one, the group that holds the current page
+ * opens, and every other group uses its own default.
+ */
+export function isGroupOpen(
+  group: CustomerNavGroup,
+  current: string,
+  saved: Record<string, boolean> = {},
+) {
+  const choice = saved[group.id];
+  if (typeof choice === "boolean") return choice;
+  if (group.items.some((item) => item.id === current)) return true;
+  return !group.collapsed;
+}
+
 export function allNavItems() {
   return customerNavGroups.flatMap((group) => group.items.map((item) => ({ ...item, group: group.id })));
 }
