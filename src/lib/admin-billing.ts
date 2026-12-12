@@ -125,8 +125,20 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
       // Local catalog edit only — does not call Stripe or enable purchase flags.
       result = { ok: true, addon: await updateBillingAddon(db, actor, input) };
     } else if (action === "stripe-reconcile") {
-      // Read-only comparison: safe without a catalog mutation gate.
-      const stripe = await stripeClient();
+      // Read-only comparison: safe without a catalog mutation gate, but it still
+      // must not run Stripe reads inside the open transaction.
+      await db.query("COMMIT");
+      committed = true;
+      const reconcileAccess = await stripeForMutation({
+        reply: (message) => ({
+          ok: false,
+          pending: true,
+          syncStatus: "pending",
+          message: `Reconciliation did not run. ${message}`,
+        }),
+      });
+      if (reconcileAccess.pending) return reconcileAccess.pending;
+      const stripe = reconcileAccess.stripe;
       const environment = typeof stripeEnvironment === "function" ? await stripeEnvironment() : "unknown";
       const { reconcileStripeCatalog } = await import("./billing-reconcile");
       result = { ok: true, reconciliation: await reconcileStripeCatalog(stripe, environment, actor) };

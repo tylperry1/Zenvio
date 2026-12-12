@@ -592,9 +592,20 @@ test("every mutation branch uses the one Stripe-unavailable helper", () => {
     "the unavailable message lives only in the shared helper",
   );
   const calls = source.split("stripeForMutation({").length - 1;
-  assert.equal(calls, 6, "coupon, add-on, bulk add-on, publish, promotion and subscription branches");
+  assert.equal(
+    calls,
+    7,
+    "coupon, add-on, bulk add-on, publish, promotion, subscription and reconcile branches",
+  );
   assert.match(source, /async function stripeForMutation/);
   assert.match(source, /syncStatus: "pending"/);
+
+  // The read-only reconciliation also ends its transaction before Stripe.
+  const start = source.indexOf('action === "stripe-reconcile"');
+  const segment = source.slice(start, source.indexOf("const { reconcileStripeCatalog }", start));
+  const commit = segment.indexOf('db.query("COMMIT")');
+  assert.ok(commit > 0, "reconcile commits first");
+  assert.ok(commit < segment.indexOf("stripeForMutation"), "the commit comes before the client call");
 });
 
 test("the published catalog never exposes internal Stripe price ids", () => {
