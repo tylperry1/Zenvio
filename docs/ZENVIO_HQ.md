@@ -126,6 +126,19 @@ The financial policy is absolute and enforced in code, not configuration:
 - `HQ_AI_SPEND_CEILING_MICROS = 0`; any non-zero spend throws.
 - Only `gemini` and `groq` are accepted providers, with an allowlist of free
   models. Paid providers and off-allowlist models are rejected before a request.
+- Model identifiers live in one place, `src/lib/hq/provider-models.ts`. The Groq
+  default is `openai/gpt-oss-120b`; `llama-3.3-70b-versatile` was retired by Groq
+  on 16 August 2026 and is refused everywhere. Any other model must come back
+  from Groq's `GET /openai/v1/models` list as available before it can be
+  activated, so a retirement never needs a code change to recover.
+- Provider failures are classified before they are reported: 401 is an
+  authentication problem, 403 a permission problem, 404 a missing or retired
+  model, 429 a rate limit, 5xx an outage, and a timeout is a timeout. Only
+  transient failures (5xx, timeout, network) get one safe retry.
+- If the active model disappears, the gateway tries one approved model on the
+  same provider, writes `hq.provider.fallback` to the audit log and shows the
+  switch as company activity. It never switches provider, never retries forever
+  (three attempts maximum) and never spends.
 - No paid fallback exists. If the free quota is exhausted, the provider is put in
   cooldown, the execution is returned to the queue with its state saved, and the
   CEO sees the waiting state. Deterministic work continues.
@@ -360,7 +373,8 @@ Existing Zenvio variables are reused. HQ adds no paid service.
 | --- | --- | --- |
 | `DATABASE_URL` | yes | Postgres connection used by HQ and migrations |
 | `GEMINI_API_KEY` | optional | Free Gemini inference |
-| `GROQ_API_KEY` | optional | Free Groq inference |
+| `GROQ_API_KEY` | optional | Free Groq inference (default model `openai/gpt-oss-120b`) |
+| `HQ_SKIP_MODEL_DISCOVERY` | no | Test-only escape hatch; skips the stored-availability check |
 | `HQ_VAULT_KEY` | optional | Encrypts provider keys saved from Settings |
 | `HQ_PAID_AI_ENABLED` | no | Must never be set; paid AI is blocked regardless |
 | `CRON_SECRET` | optional | Alternative bearer for `/api/jobs` |

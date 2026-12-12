@@ -44,6 +44,8 @@ import {
   taskDetail,
 } from "@/lib/hq/store";
 import { gatewayStatus, testProviderConnection } from "@/lib/hq/gateway";
+import { listProviderModels, refreshProviderModels } from "@/lib/hq/models";
+import { retiredModelIds } from "@/lib/hq/provider-models";
 import { generateReport, type ReportKind } from "@/lib/hq/reports";
 import {
   addDecision,
@@ -297,12 +299,13 @@ export async function GET(request: NextRequest) {
         return json({ view, reports, activity, agents, gateway });
       }
       case "providers": {
-        const [settings, gateway, audit] = await Promise.all([
+        const [settings, gateway, audit, models] = await Promise.all([
           readSettings(),
           gatewayStatus(),
           auditLog(20),
+          listProviderModels(),
         ]);
-        return json({ view, settings, gateway, audit });
+        return json({ view, settings, gateway, audit, models, retiredModels: retiredModelIds });
       }
       case "permissions": {
         const settings = await readSettings();
@@ -855,8 +858,27 @@ export async function POST(request: NextRequest) {
         const provider =
           input.provider === "groq" ? "groq" : input.provider === "gemini" ? "gemini" : null;
         if (!provider) throw new ApiError("Choose Gemini or Groq.");
-        const result = await testProviderConnection(provider, actor);
+        const model = input.model === undefined ? undefined : string(input.model, "model", 120);
+        const result = await testProviderConnection(provider, actor, model);
         return json({ ok: true, result });
+      }
+      case "models-refresh": {
+        const provider =
+          input.provider === "groq" ? "groq" : input.provider === "gemini" ? "gemini" : null;
+        if (!provider) throw new ApiError("Choose Gemini or Groq.");
+        const result = await refreshProviderModels(provider, actor);
+        return json({ ok: true, result });
+      }
+      case "model-activate": {
+        const provider =
+          input.provider === "groq" ? "groq" : input.provider === "gemini" ? "gemini" : null;
+        if (!provider) throw new ApiError("Choose Gemini or Groq.");
+        const model = string(input.model, "model", 120);
+        const updated = await writeSettings(
+          { provider_primary: provider, model_primary: model },
+          actor,
+        );
+        return json({ ok: true, settings: updated });
       }
       case "worker": {
         const result = await runWorker({ limit: 3, trigger: "ceo" });
