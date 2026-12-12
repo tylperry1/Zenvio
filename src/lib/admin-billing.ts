@@ -13,6 +13,7 @@ import { saveSubscription } from "./subscription-management";
 import {
   couponDefinitionMatches,
   insertLocalCoupon,
+  isRetryableSyncError,
   listBillingCoupons,
   markCouponSyncUnavailable,
   parseCouponInput,
@@ -279,13 +280,42 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
         };
       }
 
-      const stripe = await stripeClient();
       if (action === "addon-sync") {
         const addonId = string(input.addonId || input.id, "add-on id", 64, 1);
         const environment =
           typeof stripeEnvironment === "function" ? await stripeEnvironment() : "unknown";
+        // The add-on edit is already durable. End the transaction before Stripe
+        // so a slow provider cannot keep a connection or a lock open.
+        await db.query("COMMIT");
+        committed = true;
+        let stripe: Awaited<ReturnType<typeof stripeClient>>;
         try {
-          const synced = await syncAddonToStripe(db, stripe, addonId, actor, environment);
+          stripe = await stripeClient();
+        } catch (clientError) {
+          const message =
+            clientError instanceof ApiError
+              ? clientError.message
+              : "Billing is not available for this deployment.";
+          await pool.query(
+            "UPDATE private.billing_addons SET sync_status='pending',sync_error=$2,updated_at=now(),updated_by=$3 WHERE id=$1 AND sync_status<>'synced'",
+            [addonId, message, actor],
+          );
+          await pool.query(
+            "UPDATE private.billing_admin_operations SET result=$2,updated_at=now() WHERE id=$1 AND state<>'succeeded'",
+            [operation, JSON.stringify({ addonId, syncStatus: "pending" })],
+          );
+          return {
+            ok: false,
+            pending: true,
+            addonId,
+            syncStatus: "pending",
+            message: `Add-on saved. ${message} Retry sync from the Add-ons tab.`,
+          };
+        }
+        try {
+          const synced = await syncAddonToStripe(pool, stripe, addonId, actor, environment, {
+            budgetMs: 20000,
+          });
           if (synced.sync_status !== "synced" || !synced.stripe_price_id) {
             throw new ApiError(
               "Stripe add-on price was not created. Retry sync after fixing the provider error.",
@@ -300,8 +330,8 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
             syncStatus: synced.sync_status,
           };
         } catch (syncError) {
-          // Commit failed sync_status + audit (like coupons) so outer rollback cannot erase them.
-          await db.query(
+          // The add-on row already records the failure; record it on the operation too.
+          await pool.query(
             "UPDATE private.billing_admin_operations SET state='failed',error=$2,result=$3,updated_at=now() WHERE id=$1",
             [
               operation,
@@ -311,8 +341,6 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
               JSON.stringify({ addonId, syncStatus: "failed" }),
             ],
           );
-          await db.query("COMMIT");
-          committed = true;
           throw syncError instanceof ApiError
             ? syncError
             : new ApiError(
@@ -329,7 +357,30 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
         }
         const environment =
           typeof stripeEnvironment === "function" ? await stripeEnvironment() : "unknown";
-        const results = await syncAllAddonsToStripe(db, stripe, actor, environment);
+        await db.query("COMMIT");
+        committed = true;
+        let stripe: Awaited<ReturnType<typeof stripeClient>>;
+        try {
+          stripe = await stripeClient();
+        } catch (clientError) {
+          const message =
+            clientError instanceof ApiError
+              ? clientError.message
+              : "Billing is not available for this deployment.";
+          await pool.query(
+            "UPDATE private.billing_admin_operations SET result=$2,updated_at=now() WHERE id=$1 AND state<>'succeeded'",
+            [operation, JSON.stringify({ syncStatus: "pending" })],
+          );
+          return {
+            ok: false,
+            pending: true,
+            syncStatus: "pending",
+            message: `Add-ons unchanged. ${message}`,
+          };
+        }
+        const results = await syncAllAddonsToStripe(pool, stripe, actor, environment, {
+          budgetMs: 40000,
+        });
         result = {
           ok: true,
           results,
@@ -341,50 +392,163 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
             "Confirm publishing to create new Stripe prices for new enrollments. Existing subscriber prices are never rewritten.",
             400,
           );
+        const id = uuid(input.draftId);
+        // Phase 1: read and validate the draft under the catalog lock, then end the
+        // transaction. No Stripe call may run while that lock is open.
         await db.query("SELECT pg_advisory_xact_lock(hashtextextended('subscription-catalog-v1',0))");
-        const id = uuid(input.draftId),
-          draft = (
-            await db.query(
-              "SELECT * FROM private.billing_catalog_versions WHERE id=$1 FOR UPDATE",
-              [id],
-            )
-          ).rows[0];
+        const draft = (
+          await db.query(
+            "SELECT * FROM private.billing_catalog_versions WHERE id=$1 FOR UPDATE",
+            [id],
+          )
+        ).rows[0];
         if (!draft || draft.state !== "draft") throw new ApiError("Choose an unpublished draft.", 409);
         const catalog = validateCatalog(draft.catalog),
           version = "release-" + id;
-        for (const offer of catalog.offers) {
-          const price = await stripe.prices.create(
-            {
-              product: "zenvio_" + offer.id + "_v3",
-              currency: "usd",
-              unit_amount: offer.monthly,
-              recurring: { interval: "month" },
-              metadata: { zenvio_offer: offer.id, catalog_version: version },
-            },
-            { idempotencyKey: "catalog-" + id + "-" + offer.id },
+        await db.query("COMMIT");
+        committed = true;
+
+        let stripe: Awaited<ReturnType<typeof stripeClient>>;
+        try {
+          stripe = await stripeClient();
+        } catch (clientError) {
+          const message =
+            clientError instanceof ApiError
+              ? clientError.message
+              : "Billing is not available for this deployment.";
+          await pool.query(
+            "UPDATE private.billing_admin_operations SET result=$2,updated_at=now() WHERE id=$1 AND state<>'succeeded'",
+            [operation, JSON.stringify({ draftId: id, syncStatus: "pending" })],
           );
-          await db.query(
-            "INSERT INTO private.subscription_prices(plan,period,stripe_price_id,catalog_version) VALUES($1,'monthly',$2,$3) ON CONFLICT(plan,period) DO UPDATE SET stripe_price_id=$2,catalog_version=$3",
-            [offer.id, price.id, version],
+          return {
+            ok: false,
+            pending: true,
+            draftId: id,
+            version,
+            syncStatus: "pending",
+            message: `Draft kept unpublished. ${message}`,
+          };
+        }
+
+        // Phase 2: create only the prices that do not exist yet, and store each id
+        // on the draft so a retry reuses it instead of creating a second price.
+        const priceIds: Record<string, string> = {
+          ...((draft.catalog?.stripePrices || {}) as Record<string, string>),
+        };
+        try {
+          for (const offer of catalog.offers) {
+            if (priceIds[offer.id]) continue;
+            const price = await stripe.prices.create(
+              {
+                product: "zenvio_" + offer.id + "_v3",
+                currency: "usd",
+                unit_amount: offer.monthly,
+                recurring: { interval: "month" },
+                metadata: { zenvio_offer: offer.id, catalog_version: version },
+              },
+              {
+                idempotencyKey: "catalog-" + id + "-" + offer.id,
+                timeout: 8000,
+                maxNetworkRetries: 0,
+              },
+            );
+            priceIds[offer.id] = price.id;
+            await pool.query(
+              `UPDATE private.billing_catalog_versions
+                  SET catalog = jsonb_set(
+                    coalesce(catalog, '{}'::jsonb),
+                    ARRAY['stripePrices',$2]::text[], to_jsonb($3::text), true)
+                WHERE id=$1 AND state='draft'`,
+              [id, offer.id, price.id],
+            );
+          }
+        } catch (syncError) {
+          const message =
+            syncError instanceof Error
+              ? syncError.message.replace(/\s+/g, " ").slice(0, 500)
+              : "Stripe price creation failed.";
+          const retryable = isRetryableSyncError(syncError);
+          await pool.query(
+            "UPDATE private.billing_admin_operations SET state='failed',error=$2,result=$3,updated_at=now() WHERE id=$1",
+            [
+              operation,
+              message,
+              JSON.stringify({ draftId: id, syncStatus: retryable ? "pending" : "failed" }),
+            ],
           );
-          await db.query(
-            "INSERT INTO private.subscription_price_history(stripe_price_id,plan,period,catalog_version) VALUES($1,$2,'monthly',$3) ON CONFLICT DO NOTHING",
-            [price.id, offer.id, version],
+          if (retryable) {
+            return {
+              ok: false,
+              pending: true,
+              draftId: id,
+              version,
+              syncStatus: "pending",
+              message: `Draft kept unpublished. ${message} Publish again to retry the remaining prices.`,
+            };
+          }
+          throw new ApiError(
+            `Stripe price creation failed: ${message}. The draft was kept unpublished.`,
+            503,
+            { draftId: id, syncStatus: "failed", retryable: true },
           );
         }
-        await db.query(
-          "UPDATE private.billing_catalog_versions SET state='superseded' WHERE state='published'",
-        );
-        await db.query(
-          "UPDATE private.billing_catalog_versions SET state='published',published_at=now() WHERE id=$1",
-          [id],
-        );
+
+        // Phase 3: publish in one short transaction with no network work.
+        try {
+          await db.query("BEGIN");
+          await db.query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('subscription-catalog-v1',0))",
+          );
+          const fresh = (
+            await db.query(
+              "SELECT state FROM private.billing_catalog_versions WHERE id=$1 FOR UPDATE",
+              [id],
+            )
+          ).rows[0];
+          if (!fresh || fresh.state !== "draft") {
+            throw new ApiError(
+              "This draft was published or replaced by another request. Reload the catalog.",
+              409,
+            );
+          }
+          for (const offer of catalog.offers) {
+            const priceId = priceIds[offer.id];
+            if (!priceId) {
+              throw new ApiError(
+                "A Stripe price is missing for this draft. Reload and publish again.",
+                409,
+              );
+            }
+            await db.query(
+              "INSERT INTO private.subscription_prices(plan,period,stripe_price_id,catalog_version) VALUES($1,'monthly',$2,$3) ON CONFLICT(plan,period) DO UPDATE SET stripe_price_id=$2,catalog_version=$3",
+              [offer.id, priceId, version],
+            );
+            await db.query(
+              "INSERT INTO private.subscription_price_history(stripe_price_id,plan,period,catalog_version) VALUES($1,$2,'monthly',$3) ON CONFLICT DO NOTHING",
+              [priceId, offer.id, version],
+            );
+          }
+          await db.query(
+            "UPDATE private.billing_catalog_versions SET state='superseded' WHERE state='published'",
+          );
+          await db.query(
+            "UPDATE private.billing_catalog_versions SET state='published',published_at=now() WHERE id=$1",
+            [id],
+          );
+          await db.query("COMMIT");
+        } catch (publishError) {
+          await db.query("ROLLBACK").catch(() => {
+            /* transaction may already be closed */
+          });
+          throw publishError;
+        }
         result = {
           ok: true,
           version,
           message: "Published for new enrollments. Existing subscriptions are unchanged.",
         };
       } else if (action === "promotion-status") {
+        const stripe = await stripeClient();
         // Prefer durable coupon id; fall back to legacy promotion id lookup.
         if (input.couponId) {
           const updated = await setPromotionActive(
@@ -461,6 +625,7 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
           }
         }
       } else if (action === "preview" || action === "change") {
+        const stripe = await stripeClient();
         const user = uuid(input.userId);
         await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ["billing:" + user]);
         const local = (

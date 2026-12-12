@@ -59,6 +59,8 @@ The pre-create promotion lookup used `catch { /* fall through to create */ }`, s
 | `src/app/api/admin/billing/route.ts` | `202` for a pending synchronization; `no-store` on the response. |
 | `src/lib/server.ts` | `ApiError` accepts optional machine-readable `details`; `failure()` returns them. No message or secret handling weakened. |
 | `src/components/admin-billing-center.tsx` | Duplicate-submit guard, per-action progress label with elapsed seconds, 100 s client watchdog, optimistic list insert from the API row, background reload instead of a blocking one, status labels from persisted state, Stripe ids and attempt history, Retry for pending/failed only, auto-poll while a row is pending. |
+| `src/lib/billing-addons.ts` | Add-on sync takes a time budget and per-request timeouts with retries off; a bulk sync stops when the budget is spent and leaves the rest pending. |
+| `src/lib/billing-catalog.ts` | The published catalog strips the internal `stripePrices` map before it is served to any reader. |
 | `postgres/migrations/108_coupon_sync_reliability.sql` | New additive migration (see §4). |
 | `tests/coupon-sync-reliability.test.mjs` | New: 15 tests over the sync lifecycle and the UI contract. |
 
@@ -90,7 +92,21 @@ The pre-create promotion lookup used `catch { /* fall through to create */ }`, s
 | Stripe client cannot be created (no key, wrong mode) → coupon saved as pending | `admin-billing.ts` coupon branch, `markCouponSyncUnavailable` |
 | A manual Retry reclaims an interrupted attempt without waiting for the lease | `force` claim in `claimCouponSync` |
 
-### 3.5 Observability
+### 3.5 Publish and add-on sync use the same durable pattern
+
+**Publish** now runs in three phases:
+
+1. Read and validate the draft under the catalog lock, then **commit**. No Stripe call runs while the lock is open.
+2. Create only the prices that are missing, each with its own idempotency key, an 8 s timeout and no SDK retries. Each returned id is stored on the draft (`catalog.stripePrices`) so a retry reuses it.
+3. Publish in one short transaction with no network work: write the price mappings, supersede the old catalog, mark the draft published.
+
+A provider failure leaves the draft unpublished, records the created price ids and returns `202` with a pending result. The next publish creates only the remaining prices, so no duplicate Stripe price is created.
+
+**Add-on sync** commits before the client is created. A configuration failure leaves the add-on saved as `pending` with a reason. Both the single and bulk syncs now use a budget (20 s and 40 s) so a slow provider cannot keep the request open until the platform cuts it.
+
+`currentCatalog()` removes the internal `stripePrices` map, so internal Stripe price ids never reach the public pricing surface.
+
+### 3.6 Observability
 
 Every attempt writes one JSON line per phase (`billing.coupon.sync`) with the operation id, coupon id, attempt number, duration, outcome and a sanitised reason. Key-like strings (`sk_test_`, `sk_live_`, `whsec_`) are redacted before storage or display. Attempt count, last attempt time, last success time and failure reason are stored on the row and shown in the catalog.
 
@@ -99,9 +115,10 @@ Every attempt writes one JSON line per phase (`billing.coupon.sync`) with the op
 | Check | Result |
 |---|---|
 | `npm run typecheck` | exit 0 |
-| `npm test` | **667 pass, 0 fail** (650 existing + 17 new) |
+| `npm test` | **674 pass, 0 fail** (650 existing + 24 new) |
 | `npx next build` | exit 0, shared JS 103 kB |
 | `node --test tests/coupon-sync-reliability.test.mjs` | 16/16 pass |
+| `node --test tests/billing-durable-sync.test.mjs` | 7/7 pass |
 
 New tests cover: percent, fixed-amount, repeating, once and forever coupons; redemption limit, expiry and first-time restriction; a rejected request; a network timeout while creating; a promotion created before a lost response; a retry that must not duplicate either Stripe object; a duplicate submit; a fresh and a stale in-flight lease; a forced retry that reclaims a fresh lease; a missing Stripe configuration that must keep the coupon saved and pending; disabled coupons; already-synced coupons; secret redaction; the status mapping; and the API/UI contract (`202` pending, progress label, optimistic insert).
 

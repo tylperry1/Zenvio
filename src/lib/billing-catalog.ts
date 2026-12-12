@@ -5,7 +5,11 @@ export type BillingCatalog={version:string;offers:{id:string;name:string;monthly
 export async function currentCatalog():Promise<BillingCatalog>{
  if(!databaseConfigured())return defaultCatalog;
  const value=(await getPool().query("SELECT id,catalog FROM private.billing_catalog_versions WHERE state='published'")).rows[0];
- return value?{...value.catalog,version:"release-"+value.id}:defaultCatalog;
+ if(!value)return defaultCatalog;
+ // Internal Stripe price ids are stored on the version for idempotent republish;
+ // they are never part of the customer-facing catalog.
+ const {stripePrices:_internalPrices,...publicCatalog}=value.catalog||{};
+ return {...publicCatalog,version:"release-"+value.id};
 }
 export function validateCatalog(input:unknown):BillingCatalog {
  const c=input as BillingCatalog;if(!c||!Array.isArray(c.offers)||c.offers.length!==3)throw Error("Provide all three recurring prices.");

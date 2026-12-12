@@ -120,13 +120,23 @@ export async function updateBillingAddon(
  * Amount changes create a new price (Stripe prices are immutable).
  * Does not flip ADDON_BILLING_VALIDATED or enable customer checkout.
  */
+const clampBudget = (ms?: number) => Math.min(60000, Math.max(3000, ms ?? 20000));
+
 export async function syncAddonToStripe(
   db: Pick<PoolClient, "query">,
   stripe: Stripe,
   addonId: string,
   actor: string,
   environment: "test" | "live" | "unknown" = "unknown",
+  options: { budgetMs?: number } = {},
 ) {
+  // Bounded provider work: retries are owned by the explicit Sync action, so no
+  // request may sit on the Stripe default timeout three times over.
+  const deadline = Date.now() + clampBudget(options.budgetMs);
+  const req = () => ({
+    timeout: Math.max(1500, Math.floor((deadline - Date.now()) / 2)),
+    maxNetworkRetries: 0,
+  });
   const row = (
     await db.query("SELECT * FROM private.billing_addons WHERE id=$1 FOR UPDATE", [addonId])
   ).rows[0];
@@ -142,7 +152,7 @@ export async function syncAddonToStripe(
     let productId = row.stripe_product_id as string | null;
     if (!productId) {
       try {
-        const existing = await stripe.products.retrieve(productKey);
+        const existing = await stripe.products.retrieve(productKey, {}, req());
         if (!existing.deleted) productId = existing.id;
       } catch (e: unknown) {
         const err = e as { code?: string };
@@ -160,23 +170,27 @@ export async function syncAddonToStripe(
             zenvio_recurring: String(row.recurring),
           },
         },
-        { idempotencyKey: `${stripeKeyBase}-product` },
+        { idempotencyKey: `${stripeKeyBase}-product`, ...req() },
       );
       productId = product.id;
     } else {
-      await stripe.products.update(productId, {
-        name: `Zenvio ${row.name}`,
-        metadata: {
-          ...pricingV4StripeMetadata({ addonId: row.id, environment }),
-          zenvio_unit: row.unit,
-          zenvio_recurring: String(row.recurring),
+      await stripe.products.update(
+        productId,
+        {
+          name: `Zenvio ${row.name}`,
+          metadata: {
+            ...pricingV4StripeMetadata({ addonId: row.id, environment }),
+            zenvio_unit: row.unit,
+            zenvio_recurring: String(row.recurring),
+          },
         },
-      });
+        req(),
+      );
     }
 
     let priceId = row.stripe_price_id as string | null;
     if (priceId) {
-      const price = await stripe.prices.retrieve(priceId);
+      const price = await stripe.prices.retrieve(priceId, {}, req());
       if (
         price.unit_amount !== row.amount_cents ||
         price.currency !== "usd" ||
@@ -189,7 +203,7 @@ export async function syncAddonToStripe(
 
     if (!priceId) {
       const lookup = `zenvio_addon_${row.id}_${row.amount_cents}_${row.recurring ? "mo" : "once"}`;
-      const found = await stripe.prices.list({ lookup_keys: [lookup], limit: 5 });
+      const found = await stripe.prices.list({ lookup_keys: [lookup], limit: 5 }, req());
       const match = found.data.find(
         (p) =>
           p.product === productId &&
@@ -216,7 +230,10 @@ export async function syncAddonToStripe(
               zenvio_unit: row.unit,
             },
           },
-          { idempotencyKey: `${stripeKeyBase}-price-${row.amount_cents}-${row.recurring ? "mo" : "once"}` },
+          {
+            idempotencyKey: `${stripeKeyBase}-price-${row.amount_cents}-${row.recurring ? "mo" : "once"}`,
+            ...req(),
+          },
         );
         priceId = price.id;
       }
@@ -271,16 +288,30 @@ export async function syncAllAddonsToStripe(
   stripe: Stripe,
   actor: string,
   environment: "test" | "live" | "unknown" = "unknown",
+  options: { budgetMs?: number } = {},
 ) {
   const rows = await listBillingAddons(db);
   const results: { id: string; syncStatus: string; error?: string }[] = [];
+  const deadline = Date.now() + clampBudget(options.budgetMs);
   for (const row of rows) {
     if (row.sync_status === "disabled") {
       results.push({ id: row.id, syncStatus: "disabled" });
       continue;
     }
+    const remaining = deadline - Date.now();
+    if (remaining < 2000) {
+      // No time left for another provider round trip: leave the rest retryable.
+      results.push({
+        id: row.id,
+        syncStatus: "pending",
+        error: "Stripe sync budget reached. Sync again to continue.",
+      });
+      continue;
+    }
     try {
-      const synced = await syncAddonToStripe(db, stripe, row.id, actor, environment);
+      const synced = await syncAddonToStripe(db, stripe, row.id, actor, environment, {
+        budgetMs: remaining,
+      });
       results.push({ id: row.id, syncStatus: synced.sync_status });
     } catch (e) {
       results.push({
