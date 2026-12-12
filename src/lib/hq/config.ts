@@ -4,7 +4,7 @@
  * the two free providers and every model must be on the free allowlist.
  */
 import { getPool } from "../db";
-import { integrationValue } from "../platform-settings";
+import { assertActivatableModel } from "./models";
 import { HqPolicyError } from "./policy";
 import {
   assertFreeModel,
@@ -23,6 +23,9 @@ export {
   isFreeConfiguration,
   type HqProvider,
 } from "./free-models";
+
+/** Keys come from the encrypted vault first, then the process environment. */
+export { providerConfigured, providerKey } from "./keys";
 
 export type HqSettings = {
   workforce_status: "active" | "paused";
@@ -110,6 +113,23 @@ export async function writeSettings(
   if (input.model_secondary && next.provider_secondary)
     assertFreeModel(next.provider_secondary, input.model_secondary);
 
+  // A new model must be known to the provider before it can be activated, so a
+  // retired or misspelled identifier cannot be saved from the UI or the API.
+  const primaryChanged =
+    (input.model_primary !== undefined && input.model_primary !== current.model_primary) ||
+    (input.provider_primary !== undefined &&
+      input.provider_primary !== current.provider_primary);
+  if (primaryChanged && next.model_primary)
+    await assertActivatableModel(next.provider_primary, next.model_primary);
+
+  const secondaryChanged =
+    (input.model_secondary !== undefined &&
+      input.model_secondary !== current.model_secondary) ||
+    (input.provider_secondary !== undefined &&
+      input.provider_secondary !== current.provider_secondary);
+  if (secondaryChanged && next.model_secondary && next.provider_secondary)
+    await assertActivatableModel(next.provider_secondary, next.model_secondary);
+
   if (next.provider_secondary === next.provider_primary && next.model_secondary)
     throw new HqPolicyError(
       "Configure the secondary provider on a different provider, or leave it blank.",
@@ -165,21 +185,3 @@ export async function writeSettings(
   };
 }
 
-/**
- * Keys resolve through the existing encrypted Integration Vault first, then the
- * process environment. A key is never returned to the client — only whether one
- * exists.
- */
-export async function providerKey(provider: HqProvider): Promise<string> {
-  try {
-    return (
-      await integrationValue(provider === "gemini" ? "GEMINI_API_KEY" : "GROQ_API_KEY")
-    ).trim();
-  } catch {
-    return (process.env[provider === "gemini" ? "GEMINI_API_KEY" : "GROQ_API_KEY"] || "").trim();
-  }
-}
-
-export async function providerConfigured(provider: HqProvider) {
-  return Boolean(await providerKey(provider));
-}

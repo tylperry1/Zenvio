@@ -47,6 +47,7 @@ const registry = load("src/lib/hq/registry.ts");
 const policy = load("src/lib/hq/policy.ts");
 const commands = load("src/lib/hq/commands.ts");
 const freeModels = load("src/lib/hq/free-models.ts");
+const providerModels = load("src/lib/hq/provider-models.ts");
 const redact = load("src/lib/hq/redact.ts");
 
 /* ------------------------------------------------------------ organization */
@@ -374,7 +375,8 @@ test("the gateway cannot fall back to a paid provider", () => {
   const gateway = read("src/lib/hq/gateway.ts");
   assert.match(gateway, /paid_ai_blocked/);
   assert.match(gateway, /HQ_PAID_AI_ENABLED/);
-  assert.match(gateway, /No fallback was attempted/);
+  assert.match(gateway, /reasonForKind/);
+  assert.doesNotMatch(gateway, /api\.openai\.com/);
   assert.match(gateway, /costMicros: 0/);
   const hqFiles = fs
     .readdirSync("src/lib/hq")
@@ -388,12 +390,12 @@ test("the provider probe is CEO-gated, free-only and reports real telemetry", ()
   const api = read("src/app/api/hq/route.ts");
   assert.match(api, /requireHqCeo\(\)/);
   assert.match(api, /case "provider-test"/);
-  assert.match(api, /testProviderConnection\(provider, actor\)/);
+  assert.match(api, /testProviderConnection\(provider, actor, model\)/);
 
   const gateway = read("src/lib/hq/gateway.ts");
   const probe = gateway.slice(gateway.indexOf("export async function testProviderConnection"));
   assert.match(probe, /assertFreeProvider\(provider\)/);
-  assert.match(probe, /assertFreeModel\(provider, requested\)/);
+  assert.match(probe, /isApprovedModel\(provider, requested\)/);
   assert.match(probe, /AbortSignal\.timeout\(\d+\)/);
   assert.match(probe, /modelVersion/);
   assert.match(probe, /latencyMs/);
@@ -454,4 +456,176 @@ test("every HQ navigation destination exists and is reachable", () => {
     "health",
   ])
     assert.match(app, new RegExp(`view === "${view}"`), view);
+});
+
+/* --------------------------------------------------------- Groq model policy */
+
+test("Groq defaults to a current model and refuses retired identifiers", () => {
+  assert.equal(providerModels.GROQ_DEFAULT_MODEL, "openai/gpt-oss-120b");
+  assert.equal(providerModels.defaultModelFor("groq"), "openai/gpt-oss-120b");
+  assert.equal(freeModels.freeModels("groq")[0], "openai/gpt-oss-120b");
+  assert.ok(providerModels.isRetiredModel("llama-3.3-70b-versatile"));
+  assert.throws(
+    () => freeModels.assertFreeModel("groq", "llama-3.3-70b-versatile"),
+    /retired by Groq on 16 August 2026/,
+  );
+  assert.throws(
+    () => freeModels.assertFreeModel("groq", "llama-3.1-8b-instant"),
+    /retired/i,
+  );
+  assert.doesNotThrow(() => freeModels.assertFreeModel("groq", "openai/gpt-oss-120b"));
+  assert.doesNotThrow(() => freeModels.assertFreeModel("groq", "openai/gpt-oss-20b"));
+  // A stale environment variable cannot revive a retired model.
+  assert.equal(
+    freeModels.freeModels("groq", { HQ_GROQ_FREE_MODELS: "llama-3.3-70b-versatile" })[0],
+    "openai/gpt-oss-120b",
+  );
+});
+
+test("provider failures are classified instead of blamed on the API key", () => {
+  const classify = providerModels.classifyProviderFailure;
+  assert.equal(classify(401), "invalid_auth");
+  assert.equal(classify(403), "forbidden");
+  assert.equal(classify(404), "model_unavailable");
+  assert.equal(
+    classify(
+      400,
+      '{"error":{"message":"The model `llama-3.3-70b-versatile` does not exist or you do not have access to it"}}',
+    ),
+    "model_unavailable",
+  );
+  assert.equal(classify(400, '{"error":{"message":"temperature is not supported"}}'), "bad_request");
+  assert.equal(classify(429), "rate_limited");
+  assert.equal(classify(500), "provider_outage");
+  assert.equal(classify(502), "provider_outage");
+  assert.equal(classify(503), "provider_outage");
+
+  const missing = providerModels.providerFailureMessage("model_unavailable", {
+    provider: "groq",
+    model: "llama-3.3-70b-versatile",
+    status: 404,
+  });
+  assert.match(missing, /not available/i);
+  assert.doesNotMatch(missing, /api key/i);
+
+  const auth = providerModels.providerFailureMessage("invalid_auth", { provider: "groq" });
+  assert.match(auth, /rejected the API key \(HTTP 401\)/i);
+
+  const outage = providerModels.providerFailureMessage("provider_outage", {
+    provider: "groq",
+    status: 503,
+  });
+  assert.doesNotMatch(outage, /api key/i);
+  assert.match(outage, /queued/i);
+
+  const timeout = providerModels.providerFailureMessage("timeout", {
+    provider: "groq",
+    timeoutMs: 20000,
+  });
+  assert.match(timeout, /timed out after 20s/i);
+
+  assert.equal(providerModels.isRetryableFailure("provider_outage"), true);
+  assert.equal(providerModels.isRetryableFailure("timeout"), true);
+  assert.equal(providerModels.isRetryableFailure("network"), true);
+  assert.equal(providerModels.isRetryableFailure("model_unavailable"), false);
+  assert.equal(providerModels.isRetryableFailure("invalid_auth"), false);
+  assert.equal(providerModels.isRetryableFailure("rate_limited"), false);
+  assert.match(providerModels.providerRemediation("model_unavailable"), /Fetch the model list/i);
+});
+
+test("the Groq request body fits the selected model family", () => {
+  const reasoning = providerModels.groqChatBody({
+    model: "openai/gpt-oss-120b",
+    system: "system",
+    prompt: "prompt",
+    maxTokens: 64,
+  });
+  assert.equal(reasoning.max_completion_tokens, 64);
+  assert.equal(reasoning.max_tokens, undefined);
+  assert.equal(reasoning.reasoning_effort, "low");
+  assert.equal(reasoning.temperature, undefined);
+  assert.deepEqual(reasoning.messages[1], { role: "user", content: "prompt" });
+
+  const plain = providerModels.groqChatBody({
+    model: "qwen/qwen3-32b",
+    system: "system",
+    prompt: "prompt",
+    maxTokens: 128,
+  });
+  assert.equal(plain.max_completion_tokens, 128);
+  assert.equal(plain.temperature, 0.4);
+  assert.equal(plain.reasoning_effort, undefined);
+});
+
+test("no retired Groq identifier survives in the application source", () => {
+  const walk = (dir) =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) return walk(full);
+      return /\.(ts|tsx|mjs|js)$/.test(entry.name) ? [full] : [];
+    });
+  // The retired list itself is the only place these identifiers may appear.
+  const definitions = path.join("src", "lib", "hq", "provider-models.ts");
+  for (const file of walk("src")) {
+    if (path.normalize(file) === path.normalize(definitions)) continue;
+    const text = read(file);
+    assert.doesNotMatch(text, /llama-3\.3-70b-versatile/, file);
+    assert.doesNotMatch(text, /llama-3\.1-8b-instant/, file);
+    assert.doesNotMatch(text, /mixtral-8x7b/, file);
+  }
+  assert.match(read(definitions), /llama-3\.3-70b-versatile/);
+  // Model identifiers live in exactly one module.
+  for (const file of walk("src"))
+    if (!["provider-models.ts", "free-models.ts"].includes(path.basename(file)))
+      assert.doesNotMatch(read(file), /"openai\/gpt-oss-120b"/, file);
+});
+
+test("migration 116 stores the model catalog and moves settings off the retired model", () => {
+  const sql = read("postgres/migrations/116_hq_provider_models.sql");
+  assert.match(sql, /create table if not exists hq\.provider_models/);
+  assert.match(sql, /primary key \(provider, model\)/);
+  assert.match(sql, /check \(status in \('available','unverified','unavailable','retired'\)\)/);
+  assert.match(sql, /revoke all on hq\.provider_models from public, anon, authenticated/);
+  assert.doesNotMatch(sql, /grant .* to (public|anon|authenticated)/i);
+  assert.match(sql, /update hq\.settings[\s\S]*openai\/gpt-oss-120b/);
+  assert.match(sql, /llama-3\.3-70b-versatile/);
+  assert.match(sql, /on conflict \(provider, model\) do nothing/);
+  assert.match(sql, /insert into hq\.audit_logs/);
+});
+
+test("model management is admin-gated, discovery-backed and bounded", () => {
+  const api = read("src/app/api/hq/route.ts");
+  assert.match(api, /case "models-refresh"/);
+  assert.match(api, /case "model-activate"/);
+  assert.match(api, /refreshProviderModels\(provider, actor\)/);
+  assert.match(api, /listProviderModels\(\)/);
+  assert.ok((api.match(/await requireHqCeo\(\)/g) || []).length >= 2);
+
+  const models = read("src/lib/hq/models.ts");
+  assert.match(models, /https:\/\/api\.groq\.com\/openai\/v1\/models/);
+  assert.match(models, /Authorization: `Bearer \$\{key\}`/);
+  assert.match(models, /AbortSignal\.timeout\(15000\)/);
+  assert.match(models, /assertActivatableModel/);
+  assert.match(models, /status = 'available'/);
+  assert.match(models, /recordModelFallback/);
+  assert.match(models, /hq\.provider\.fallback/);
+  assert.doesNotMatch(models, /console\.(log|error|warn)/);
+  assert.doesNotMatch(models, /\$\{key\}.*console/);
+
+  const config = read("src/lib/hq/config.ts");
+  assert.match(config, /await assertActivatableModel\(next\.provider_primary/);
+  assert.match(config, /await assertActivatableModel\(next\.provider_secondary/);
+
+  const gateway = read("src/lib/hq/gateway.ts");
+  assert.match(gateway, /outcome\.kind !== "model_unavailable"/);
+  assert.match(gateway, /recordModelFallback/);
+  assert.match(gateway, /MAX_ATTEMPTS = 3/);
+  assert.match(gateway, /isApprovedModel/);
+  assert.doesNotMatch(gateway, /console\.(log|error|warn)/);
+
+  const view = read("src/components/hq/providers-view.tsx");
+  assert.match(view, /Fetch Groq models/);
+  assert.match(view, /action: "models-refresh"/);
+  assert.match(view, /action: "model-activate"/);
+  assert.match(view, /Retired/);
 });

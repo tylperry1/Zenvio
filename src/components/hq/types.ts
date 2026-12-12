@@ -205,11 +205,22 @@ export type BriefingPayload = {
   gateway: GatewayStatus;
 };
 
+export type ProviderModelRow = {
+  provider: "gemini" | "groq";
+  model: string;
+  status: "available" | "unverified" | "unavailable" | "retired";
+  contextWindow: number | null;
+  ownedBy: string | null;
+  checkedAt: string | null;
+};
+
 export type ProvidersPayload = {
   view: "providers";
   settings: HqSettings;
   gateway: GatewayStatus;
   audit: AuditEntry[];
+  models: ProviderModelRow[];
+  retiredModels: string[];
 };
 
 export type PermissionsPayload = {

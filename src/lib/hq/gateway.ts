@@ -4,18 +4,37 @@
  * Every request is redacted, metered and attributed to a provider/model/day.
  * When capacity is unavailable the gateway returns a structured failure; it
  * never throws its way into a paid provider and never reports work as done.
+ *
+ * Failures are classified (401, 403, 404, 429, 5xx, timeout) before anything is
+ * reported, so a retired model is never described as a bad API key.
  */
 import { getPool } from "../db";
 import {
-  assertFreeModel,
   assertFreeProvider,
-  freeModels,
   providerConfigured,
   providerKey,
   readSettings,
+  type HqSettings,
   type HqProvider,
 } from "./config";
+import {
+  fallbackModel,
+  isApprovedModel,
+  recordModelFallback,
+  requestedModelFor,
+} from "./models";
 import { assertNoAiSpend, HqPolicyError } from "./policy";
+import {
+  catalogFor,
+  classifyProviderFailure,
+  classifyThrownFailure,
+  groqChatBody,
+  isRetryableFailure,
+  providerFailureMessage,
+  providerLabel,
+  providerRemediation,
+  type ProviderFailureKind,
+} from "./provider-models";
 import { redactSensitive } from "./redact";
 
 export { redactSensitive } from "./redact";
@@ -43,11 +62,18 @@ export type GatewayFailure = {
   reason: GatewayFailureReason;
   message: string;
   retryAt?: string;
+  /** The precise provider failure, used to decide whether a switch is safe. */
+  kind?: ProviderFailureKind;
 };
 
 export type GatewayOutcome = GatewaySuccess | GatewayFailure;
 
 const FEATURE_NAME = "Zenvio HQ";
+const PROVIDER_TIMEOUT_MS = 60000;
+const RETRY_DELAY_MS = 400;
+const MAX_ATTEMPTS = 3;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function retryAtNextUtcDay() {
   const now = new Date();
@@ -162,38 +188,69 @@ async function markCooldown(provider: HqProvider, model: string, until: string) 
   );
 }
 
-type ResolvedRoute = { provider: HqProvider; model: string };
-
-async function resolveRoute(): Promise<ResolvedRoute | GatewayFailure> {
-  const settings = await readSettings();
-  if (!settings.ai_enabled)
-    return {
-      ok: false,
-      reason: "not_configured",
-      message: "AI execution is turned off in HQ Settings.",
-    };
-  const candidates: { provider: HqProvider; model: string | null }[] = [
-    { provider: settings.provider_primary, model: settings.model_primary },
-    { provider: settings.provider_secondary ?? settings.provider_primary, model: settings.model_secondary },
-  ];
-  for (const candidate of candidates) {
-    if (!candidate.model) continue;
-    try {
-      assertFreeProvider(candidate.provider);
-      assertFreeModel(candidate.provider, candidate.model);
-    } catch {
-      // A model that is not on the free allowlist is skipped, not downgraded to a paid one.
-      continue;
+function providerErrorDetail(raw: string) {
+  try {
+    const parsed = JSON.parse(raw);
+    const message = parsed?.error?.message;
+    if (typeof message === "string" && message.trim()) {
+      return redactSensitive(message).text.replace(/\s+/g, " ").trim().slice(0, 300);
     }
-    if (await providerConfigured(candidate.provider))
-      return { provider: candidate.provider, model: candidate.model };
+  } catch {
+    // Fall through to the truncated body.
   }
-  return {
-    ok: false,
-    reason: "not_configured",
-    message:
-      "No free AI provider is configured. Add a Gemini (or Groq) key in Admin → Connections and confirm a free model in HQ Settings. Work stays queued; no paid provider is used.",
-  };
+  return redactSensitive(String(raw || "").replace(/\s+/g, " ").trim()).text.slice(
+    0,
+    300,
+  );
+}
+
+/** Map a precise provider failure onto the worker's coarse outcome. */
+function reasonForKind(kind: ProviderFailureKind): GatewayFailureReason {
+  switch (kind) {
+    case "rate_limited":
+      return "rate_limited";
+    // A configuration problem: retrying cannot fix it, so the task is held.
+    case "invalid_auth":
+    case "forbidden":
+    case "model_unavailable":
+    case "bad_request":
+      return "not_configured";
+    default:
+      return "provider_error";
+  }
+}
+
+type Route = { provider: HqProvider; model: string };
+
+/**
+ * Configured routes that are currently usable: approved by the catalog or the
+ * provider's own model list, with a key present.
+ */
+async function routeCandidates(settings: HqSettings): Promise<Route[]> {
+  const wanted: { provider: HqProvider; model: string | null }[] = [
+    { provider: settings.provider_primary, model: settings.model_primary },
+  ];
+  if (settings.provider_secondary)
+    wanted.push({
+      provider: settings.provider_secondary,
+      model: settings.model_secondary,
+    });
+
+  const routes: Route[] = [];
+  for (const candidate of wanted) {
+    if (!candidate.model) continue;
+    if (!(await isApprovedModel(candidate.provider, candidate.model))) continue;
+    if (!(await providerConfigured(candidate.provider))) continue;
+    if (
+      routes.some(
+        (route) =>
+          route.provider === candidate.provider && route.model === candidate.model,
+      )
+    )
+      continue;
+    routes.push({ provider: candidate.provider, model: candidate.model });
+  }
+  return routes;
 }
 
 export type GenerateInput = {
@@ -202,28 +259,12 @@ export type GenerateInput = {
   maxOutputTokens?: number;
 };
 
-export async function generateText(input: GenerateInput): Promise<GatewayOutcome> {
-  // Never contact a provider when any paid-mode switch exists in the environment.
-  if (process.env.HQ_PAID_AI_ENABLED)
-    return {
-      ok: false,
-      reason: "paid_blocked",
-      message: "HQ_PAID_AI_ENABLED is not supported. HQ refuses paid AI usage.",
-    };
-  const route = await resolveRoute();
-  if ("ok" in route) return route;
-
-  let settings;
-  try {
-    settings = await readSettings();
-  } catch {
-    return {
-      ok: false,
-      reason: "not_configured",
-      message: "HQ settings are unavailable.",
-    };
-  }
-
+/** One provider call with at most one safe retry for transient failures. */
+async function attemptCompletion(
+  route: Route,
+  settings: HqSettings,
+  input: GenerateInput,
+): Promise<GatewayOutcome> {
   const { provider, model } = route;
   const redactedPrompt = redactSensitive(input.prompt);
   const redactedSystem = redactSensitive(input.system);
@@ -254,164 +295,288 @@ export async function generateText(input: GenerateInput): Promise<GatewayOutcome
     return {
       ok: false,
       reason: "not_configured",
-      message: "The selected provider has no key.",
+      message: `The selected provider (${providerLabel(provider)}) has no key.`,
     };
 
-  let response: Response;
-  try {
-    response =
-      provider === "gemini"
-        ? await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-              model,
-            )}:generateContent`,
-            {
+  let lastFailure: GatewayFailure = {
+    ok: false,
+    reason: "provider_error",
+    message: `${FEATURE_NAME}: the ${providerLabel(provider)} request failed.`,
+  };
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let response: Response;
+    try {
+      response =
+        provider === "gemini"
+          ? await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+                model,
+              )}:generateContent`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+                body: JSON.stringify({
+                  systemInstruction: { parts: [{ text: redactedSystem.text }] },
+                  contents: [{ role: "user", parts: [{ text: redactedPrompt.text }] }],
+                  generationConfig: { maxOutputTokens, temperature: 0.4 },
+                }),
+                signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+              },
+            )
+          : await fetch("https://api.groq.com/openai/v1/chat/completions", {
               method: "POST",
-              headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-              body: JSON.stringify({
-                systemInstruction: { parts: [{ text: redactedSystem.text }] },
-                contents: [{ role: "user", parts: [{ text: redactedPrompt.text }] }],
-                generationConfig: { maxOutputTokens, temperature: 0.4 },
-              }),
-              signal: AbortSignal.timeout(60000),
-            },
-          )
-        : await fetch("https://api.groq.com/openai/v1/chat/completions", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${key}`,
-            },
-            body: JSON.stringify({
-              model,
-              messages: [
-                { role: "system", content: redactedSystem.text },
-                { role: "user", content: redactedPrompt.text },
-              ],
-              max_tokens: maxOutputTokens,
-              temperature: 0.4,
-            }),
-            signal: AbortSignal.timeout(60000),
-          });
-  } catch {
-    const message = `${FEATURE_NAME}: the ${provider} request timed out or could not be sent.`;
-    await recordFailure(provider, model, message);
-    return { ok: false, reason: "provider_error", message };
-  }
-
-  if (response.status === 429) {
-    const until = cooldownRetryAt();
-    await markCooldown(provider, model, until);
-    await recordFailure(provider, model, "Provider rate limited the request (429).");
-    return {
-      ok: false,
-      reason: "rate_limited",
-      message: `The ${provider} free tier rate limited this request. Work is queued until ${new Date(
-        until,
-      ).toUTCString()}.`,
-      retryAt: until,
-    };
-  }
-
-  if (!response.ok) {
-    const message = `The ${provider} free provider returned HTTP ${response.status}. No fallback was attempted.`;
-    await recordFailure(provider, model, message);
-    return { ok: false, reason: "provider_error", message };
-  }
-
-  let data: any;
-  try {
-    data = await response.json();
-  } catch {
-    await recordFailure(provider, model, "Provider returned unreadable JSON.");
-    return {
-      ok: false,
-      reason: "provider_error",
-      message: "The provider returned an unreadable response.",
-    };
-  }
-
-  let text = "";
-  let inputTokens = 0;
-  let outputTokens = 0;
-
-  if (provider === "gemini") {
-    const parts = data?.candidates?.[0]?.content?.parts;
-    if (!Array.isArray(parts)) {
-      const blocked = data?.promptFeedback?.blockReason;
-      await recordFailure(
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${key}`,
+              },
+              body: JSON.stringify(
+                groqChatBody({
+                  model,
+                  system: redactedSystem.text,
+                  prompt: redactedPrompt.text,
+                  maxTokens: maxOutputTokens,
+                }),
+              ),
+              signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+            });
+    } catch (error) {
+      const kind = classifyThrownFailure(error);
+      const message = providerFailureMessage(kind, {
         provider,
         model,
-        blocked ? `Prompt blocked: ${blocked}` : "No candidate text.",
-      );
+        timeoutMs: PROVIDER_TIMEOUT_MS,
+      });
+      await recordFailure(provider, model, message);
+      lastFailure = { ok: false, reason: reasonForKind(kind), message, kind };
+      if (attempt === 0 && isRetryableFailure(kind)) {
+        await sleep(RETRY_DELAY_MS);
+        continue;
+      }
+      return lastFailure;
+    }
+
+    if (response.status === 429) {
+      const until = cooldownRetryAt();
+      await markCooldown(provider, model, until);
+      await recordFailure(provider, model, "Provider rate limited the request (429).");
+      return {
+        ok: false,
+        reason: "rate_limited",
+        kind: "rate_limited",
+        message: `${providerFailureMessage("rate_limited", {
+          provider,
+          model,
+        })} Work is queued until ${new Date(until).toUTCString()}.`,
+        retryAt: until,
+      };
+    }
+
+    if (!response.ok) {
+      const raw = await response.text().catch(() => "");
+      const kind = classifyProviderFailure(response.status, raw);
+      const message = providerFailureMessage(kind, {
+        provider,
+        model,
+        status: response.status,
+        detail: providerErrorDetail(raw),
+      });
+      await recordFailure(provider, model, message);
+      lastFailure = { ok: false, reason: reasonForKind(kind), message, kind };
+      if (attempt === 0 && isRetryableFailure(kind)) {
+        await sleep(RETRY_DELAY_MS);
+        continue;
+      }
+      return lastFailure;
+    }
+
+    let data: any;
+    try {
+      data = await response.json();
+    } catch {
+      await recordFailure(provider, model, "Provider returned unreadable JSON.");
       return {
         ok: false,
         reason: "provider_error",
-        message: blocked
-          ? `The provider blocked this prompt (${blocked}). Reword the assignment.`
-          : "The provider returned no usable text.",
+        kind: "unknown",
+        message: "The provider returned an unreadable response.",
       };
     }
-    text = parts
-      .filter((part: any) => part?.thought !== true && typeof part?.text === "string")
-      .map((part: any) => part.text)
-      .join("")
-      .trim();
-    inputTokens = Number(data?.usageMetadata?.promptTokenCount || 0);
-    outputTokens = Number(
-      (data?.usageMetadata?.candidatesTokenCount || 0) +
-        (data?.usageMetadata?.thoughtsTokenCount || 0),
-    );
-  } else {
-    text = String(data?.choices?.[0]?.message?.content || "").trim();
-    inputTokens = Number(data?.usage?.prompt_tokens || 0);
-    outputTokens = Number(data?.usage?.completion_tokens || 0);
-  }
 
-  if (!Number.isSafeInteger(inputTokens) || inputTokens < 0) inputTokens = 0;
-  if (!Number.isSafeInteger(outputTokens) || outputTokens < 0) outputTokens = 0;
+    let text = "";
+    let inputTokens = 0;
+    let outputTokens = 0;
 
-  await recordTokens(provider, model, inputTokens, outputTokens);
+    if (provider === "gemini") {
+      const parts = data?.candidates?.[0]?.content?.parts;
+      if (!Array.isArray(parts)) {
+        const blocked = data?.promptFeedback?.blockReason;
+        await recordFailure(
+          provider,
+          model,
+          blocked ? `Prompt blocked: ${blocked}` : "No candidate text.",
+        );
+        return {
+          ok: false,
+          reason: "provider_error",
+          message: blocked
+            ? `The provider blocked this prompt (${blocked}). Reword the assignment.`
+            : "The provider returned no usable text.",
+        };
+      }
+      text = parts
+        .filter((part: any) => part?.thought !== true && typeof part?.text === "string")
+        .map((part: any) => part.text)
+        .join("")
+        .trim();
+      inputTokens = Number(data?.usageMetadata?.promptTokenCount || 0);
+      outputTokens = Number(
+        (data?.usageMetadata?.candidatesTokenCount || 0) +
+          (data?.usageMetadata?.thoughtsTokenCount || 0),
+      );
+    } else {
+      const message = data?.choices?.[0]?.message;
+      // Reasoning models can return reasoning separately; only content is the answer.
+      text = String(message?.content || "").trim();
+      inputTokens = Number(data?.usage?.prompt_tokens || 0);
+      outputTokens =
+        Number(data?.usage?.completion_tokens || 0) +
+        Number(data?.usage?.completion_tokens_details?.reasoning_tokens || 0);
+    }
 
-  if (!text) {
-    await recordFailure(provider, model, "Empty completion.");
+    if (!Number.isSafeInteger(inputTokens) || inputTokens < 0) inputTokens = 0;
+    if (!Number.isSafeInteger(outputTokens) || outputTokens < 0) outputTokens = 0;
+
+    await recordTokens(provider, model, inputTokens, outputTokens);
+
+    if (!text) {
+      await recordFailure(provider, model, "Empty completion.");
+      return {
+        ok: false,
+        reason: "provider_error",
+        message:
+          "The provider returned an empty response. If the model spends its budget on reasoning, raise the per-task token limit.",
+      };
+    }
+
+    try {
+      // Cost is fixed at zero: free tier only, and paid metering must never apply.
+      if (process.env.HQ_PAID_AI_ENABLED) {
+        throw new HqPolicyError(
+          "HQ_PAID_AI_ENABLED is not supported. HQ refuses paid AI usage.",
+          403,
+          "paid_ai_blocked",
+        );
+      }
+    } catch (error) {
+      return {
+        ok: false,
+        reason: "paid_blocked",
+        message:
+          error instanceof Error ? error.message : "Paid AI usage is blocked.",
+      };
+    }
+
+    // Belt and braces: the ceiling is $0 and this fails closed if that ever changes.
+    assertNoAiSpend(0);
     return {
-      ok: false,
-      reason: "provider_error",
-      message: "The provider returned an empty response.",
+      ok: true,
+      text,
+      provider,
+      model,
+      inputTokens,
+      outputTokens,
+      redactions: redactedPrompt.count + redactedSystem.count,
+      costMicros: 0,
     };
   }
 
-  try {
-    // Cost is fixed at zero: free tier only, and paid metering must never apply.
-    if (process.env.HQ_PAID_AI_ENABLED) {
-      throw new HqPolicyError(
-        "HQ_PAID_AI_ENABLED is not supported. HQ refuses paid AI usage.",
-        403,
-        "paid_ai_blocked",
-      );
-    }
-  } catch (error) {
+  return lastFailure;
+}
+
+/**
+ * Build the attempt plan: the configured routes, each followed by one approved
+ * alternative model on the same provider. Bounded, so no retry loop can run.
+ */
+async function attemptPlan(routes: Route[]): Promise<Route[]> {
+  const plan: Route[] = [];
+  for (const route of routes) {
+    plan.push(route);
+    const alternative = await fallbackModel(route.provider, route.model);
+    if (
+      alternative &&
+      !plan.some(
+        (entry) => entry.provider === route.provider && entry.model === alternative,
+      )
+    )
+      plan.push({ provider: route.provider, model: alternative });
+    if (plan.length >= MAX_ATTEMPTS) break;
+  }
+  return plan.slice(0, MAX_ATTEMPTS);
+}
+
+export async function generateText(input: GenerateInput): Promise<GatewayOutcome> {
+  // Never contact a provider when any paid-mode switch exists in the environment.
+  if (process.env.HQ_PAID_AI_ENABLED)
     return {
       ok: false,
       reason: "paid_blocked",
-      message:
-        error instanceof Error ? error.message : "Paid AI usage is blocked.",
+      message: "HQ_PAID_AI_ENABLED is not supported. HQ refuses paid AI usage.",
+    };
+
+  let settings: HqSettings;
+  try {
+    settings = await readSettings();
+  } catch {
+    return {
+      ok: false,
+      reason: "not_configured",
+      message: "HQ settings are unavailable.",
     };
   }
+  if (!settings.ai_enabled)
+    return {
+      ok: false,
+      reason: "not_configured",
+      message: "AI execution is turned off in HQ Settings.",
+    };
 
-  // Belt and braces: the ceiling is $0 and this fails closed if that ever changes.
-  assertNoAiSpend(0);
-  return {
-    ok: true,
-    text,
-    provider,
-    model,
-    inputTokens,
-    outputTokens,
-    redactions: redactedPrompt.count + redactedSystem.count,
-    costMicros: 0,
+  const routes = await routeCandidates(settings);
+  if (!routes.length)
+    return {
+      ok: false,
+      reason: "not_configured",
+      message: `No configured free model is ready. Add a ${providerLabel(
+        settings.provider_primary,
+      )} key in Admin → Connections and choose an available model in HQ → Providers. Work stays queued; no paid provider is used.`,
+    };
+
+  const plan = await attemptPlan(routes);
+  let last: GatewayFailure = {
+    ok: false,
+    reason: "provider_error",
+    message: `${FEATURE_NAME}: no attempt was made.`,
   };
+
+  for (let index = 0; index < plan.length; index += 1) {
+    const candidate = plan[index];
+    const outcome = await attemptCompletion(candidate, settings, input);
+    if (outcome.ok) return outcome;
+    last = outcome;
+    const next = plan[index + 1];
+    // Only a model that no longer exists justifies trying an approved one.
+    // Quota, auth and outage failures never trigger a switch.
+    if (!next || outcome.kind !== "model_unavailable") break;
+    await recordModelFallback({
+      provider: candidate.provider,
+      from: candidate.model,
+      to: next.model,
+      kind: outcome.kind,
+      message: outcome.message,
+    });
+  }
+
+  return last;
 }
 
 export type ProviderStatus = {
@@ -452,7 +617,7 @@ export async function gatewayStatus(): Promise<GatewayStatus> {
 
   for (const provider of ["gemini", "groq"] as const) {
     const configured = await providerConfigured(provider);
-    const models = freeModels(provider);
+    const models = catalogFor(provider);
     const rows = await getPool().query<{
       model: string;
       requests: number;
@@ -482,7 +647,7 @@ export async function gatewayStatus(): Promise<GatewayStatus> {
       .sort((a, b) => b.getTime() - a.getTime())[0];
     providers.push({
       provider,
-      label: provider === "gemini" ? "Google Gemini" : "Groq",
+      label: providerLabel(provider),
       configured,
       freeModels: models,
       today,
@@ -497,7 +662,7 @@ export async function gatewayStatus(): Promise<GatewayStatus> {
     if (
       configured &&
       scheduledModel &&
-      models.includes(scheduledModel) &&
+      (await isApprovedModel(provider, scheduledModel)) &&
       !readyProvider &&
       !(quota && quota.getTime() > Date.now())
     ) {
@@ -549,22 +714,11 @@ export type ProviderTestResult = {
   latencyMs: number;
   output: string | null;
   reason: GatewayFailureReason | null;
+  kind: ProviderFailureKind | null;
   error: string | null;
+  remediation: string | null;
   retryAt: string | null;
 };
-
-function providerErrorDetail(raw: string) {
-  try {
-    const parsed = JSON.parse(raw);
-    const message = parsed?.error?.message;
-    if (typeof message === "string" && message.trim()) {
-      return redactSensitive(message).text.replace(/\s+/g, " ").trim().slice(0, 300);
-    }
-  } catch {
-    // Fall through to the truncated body.
-  }
-  return redactSensitive(raw.replace(/\s+/g, " ").trim()).text.slice(0, 300);
-}
 
 async function auditProviderTest(
   actor: string,
@@ -583,6 +737,7 @@ async function auditProviderTest(
 export async function testProviderConnection(
   provider: HqProvider,
   actor: string,
+  modelOverride?: string | null,
 ): Promise<ProviderTestResult> {
   assertFreeProvider(provider);
   const base: ProviderTestResult = {
@@ -593,34 +748,36 @@ export async function testProviderConnection(
     latencyMs: 0,
     output: null,
     reason: null,
+    kind: null,
     error: null,
+    remediation: null,
     retryAt: null,
   };
 
   const settings = await readSettings();
   const requested =
-    settings.provider_primary === provider
-      ? settings.model_primary
-      : settings.provider_secondary === provider
-        ? settings.model_secondary
-        : freeModels(provider)[0] || null;
+    (modelOverride || "").trim() ||
+    requestedModelFor(settings, provider) ||
+    catalogFor(provider)[0] ||
+    null;
   if (!requested)
     return {
       ...base,
       reason: "not_configured",
-      error: `${provider} has no free model configured.`,
+      error: `${providerLabel(provider)} has no configured model.`,
     };
-  try {
-    assertFreeModel(provider, requested);
-  } catch {
+  if (!(await isApprovedModel(provider, requested)))
     return {
       ...base,
       requestedModel: requested,
       model: requested,
-      reason: "paid_blocked",
-      error: `“${requested}” is not on the ${provider} free allowlist.`,
+      reason: "not_configured",
+      kind: "model_unavailable",
+      error: `“${requested}” is not an approved ${providerLabel(
+        provider,
+      )} model. Fetch the model list and choose an available model.`,
+      remediation: providerRemediation("model_unavailable"),
     };
-  }
 
   const key = await providerKey(provider);
   if (!key)
@@ -629,7 +786,7 @@ export async function testProviderConnection(
       requestedModel: requested,
       model: requested,
       reason: "not_configured",
-      error: `No key is saved for ${provider}. Add it in Admin → Connections.`,
+      error: `No key is saved for ${providerLabel(provider)}. Add it in Admin → Connections.`,
     };
 
   const started = Date.now();
@@ -657,6 +814,7 @@ export async function testProviderConnection(
   }
 
   const probe = "Reply with exactly: ready";
+  const system = "You are a connectivity probe. Answer with one word.";
   let response: Response;
   try {
     response =
@@ -669,9 +827,7 @@ export async function testProviderConnection(
               method: "POST",
               headers: { "Content-Type": "application/json", "x-goog-api-key": key },
               body: JSON.stringify({
-                systemInstruction: {
-                  parts: [{ text: "You are a connectivity probe. Answer with one word." }],
-                },
+                systemInstruction: { parts: [{ text: system }] },
                 contents: [{ role: "user", parts: [{ text: probe }] }],
                 generationConfig: { maxOutputTokens: 64, temperature: 0 },
               }),
@@ -681,28 +837,29 @@ export async function testProviderConnection(
         : await fetch("https://api.groq.com/openai/v1/chat/completions", {
             method: "POST",
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-            body: JSON.stringify({
-              model: requested,
-              messages: [
-                { role: "system", content: "You are a connectivity probe. Answer with one word." },
-                { role: "user", content: probe },
-              ],
-              max_tokens: 16,
-              temperature: 0,
-            }),
+            body: JSON.stringify(
+              groqChatBody({ model: requested, system, prompt: probe, maxTokens: 64, temperature: 0 }),
+            ),
             signal: AbortSignal.timeout(20000),
           });
-  } catch {
-    const message = `The ${provider} probe timed out or could not be sent.`;
+  } catch (error) {
+    const kind = classifyThrownFailure(error);
+    const message = providerFailureMessage(kind, {
+      provider,
+      model: requested,
+      timeoutMs: 20000,
+    });
     await recordFailure(provider, requested, message);
-    await auditProviderTest(actor, provider, requested, false, "unreachable");
+    await auditProviderTest(actor, provider, requested, false, kind);
     return {
       ...base,
       requestedModel: requested,
       model: requested,
       latencyMs: Date.now() - started,
-      reason: "provider_error",
+      reason: reasonForKind(kind),
+      kind,
       error: message,
+      remediation: providerRemediation(kind),
     };
   }
 
@@ -716,22 +873,29 @@ export async function testProviderConnection(
   }
 
   if (!response.ok) {
-    const detail = providerErrorDetail(raw) || `HTTP ${response.status}`;
-    const message = `The ${provider} provider returned HTTP ${response.status}: ${detail}`;
+    const kind = classifyProviderFailure(response.status, raw);
+    const message = providerFailureMessage(kind, {
+      provider,
+      model: requested,
+      status: response.status,
+      detail: providerErrorDetail(raw),
+    });
     await recordFailure(provider, requested, message);
     let retryAt: string | null = null;
-    if (response.status === 429) {
+    if (kind === "rate_limited") {
       retryAt = cooldownRetryAt();
       await markCooldown(provider, requested, retryAt);
     }
-    await auditProviderTest(actor, provider, requested, false, `HTTP ${response.status}`);
+    await auditProviderTest(actor, provider, requested, false, `${kind} HTTP ${response.status}`);
     return {
       ...base,
       requestedModel: requested,
       model: requested,
       latencyMs,
-      reason: response.status === 429 ? "rate_limited" : "provider_error",
+      reason: reasonForKind(kind),
+      kind,
       error: message,
+      remediation: providerRemediation(kind),
       retryAt,
     };
   }
@@ -746,7 +910,9 @@ export async function testProviderConnection(
       model: requested,
       latencyMs,
       reason: "provider_error",
+      kind: "unknown",
       error: message,
+      remediation: providerRemediation("unknown"),
     };
   }
 
@@ -791,7 +957,9 @@ export async function testProviderConnection(
       model,
       latencyMs,
       reason: "provider_error",
+      kind: blocked ? "bad_request" : "unknown",
       error: message,
+      remediation: providerRemediation(blocked ? "bad_request" : "unknown"),
     };
   }
 
@@ -804,7 +972,9 @@ export async function testProviderConnection(
     latencyMs,
     output: text.slice(0, 200),
     reason: null,
+    kind: null,
     error: null,
+    remediation: null,
     retryAt: null,
   };
 }

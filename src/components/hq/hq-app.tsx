@@ -148,7 +148,7 @@ export function HqApp({
         <BriefingView data={data as unknown as BriefingPayload} reload={reload} />
       )}
       {view === "providers" && (
-        <ProvidersView data={data as unknown as ProvidersPayload} />
+        <ProvidersView data={data as unknown as ProvidersPayload} reload={reload} />
       )}
       {view === "permissions" && (
         <PermissionsView data={data as unknown as PermissionsPayload} />

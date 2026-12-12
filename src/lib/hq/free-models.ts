@@ -1,11 +1,20 @@
 /**
  * Free-tier provider policy. Pure and dependency-free so it can be tested and
  * audited without a database. There is no code path from here to a paid model.
+ *
+ * Model identifiers live in ./provider-models so no feature hardcodes its own.
  */
 import { HqPolicyError } from "./policy";
+import {
+  catalogFor,
+  defaultModelFor,
+  hqProviders,
+  isRetiredModel,
+  retiredModelNotice,
+  type HqProvider,
+} from "./provider-models";
 
-export const hqProviders = ["gemini", "groq"] as const;
-export type HqProvider = (typeof hqProviders)[number];
+export { hqProviders, type HqProvider } from "./provider-models";
 
 /** Providers HQ refuses outright. They bill per token and are not permitted. */
 export const blockedPaidProviders = [
@@ -22,24 +31,25 @@ export const blockedPaidProviders = [
   "replicate",
 ] as const;
 
-const defaultFreeModels: Record<HqProvider, readonly string[]> = {
-  gemini: ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"],
-  groq: ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
-};
-
+/**
+ * The static allowlist for a provider: its catalog plus any environment
+ * override. Retired identifiers are dropped even when the environment still
+ * lists them, so a stale variable cannot revive a dead model.
+ */
 export function freeModels(
   provider: HqProvider,
   env: Record<string, string | undefined> = process.env,
 ): string[] {
-  const configured = (
-    provider === "gemini"
-      ? env.HQ_GEMINI_FREE_MODELS
-      : env.HQ_GROQ_FREE_MODELS
-  )
-    ?.split(",")
+  const raw =
+    provider === "gemini" ? env.HQ_GEMINI_FREE_MODELS : env.HQ_GROQ_FREE_MODELS;
+  const configured = (raw || "")
+    .split(",")
     .map((model) => model.trim())
-    .filter(Boolean);
-  return configured?.length ? configured : [...defaultFreeModels[provider]];
+    .filter(Boolean)
+    .filter((model) => !isRetiredModel(model));
+  const models = configured.length ? configured : catalogFor(provider);
+  const fallback = defaultModelFor(provider);
+  return models.includes(fallback) ? models : [fallback, ...models];
 }
 
 export function assertFreeProvider(provider: string): asserts provider is HqProvider {
@@ -59,6 +69,8 @@ export function assertFreeProvider(provider: string): asserts provider is HqProv
 
 export function assertFreeModel(provider: HqProvider, model: string): void {
   assertFreeProvider(provider);
+  if (isRetiredModel(model))
+    throw new HqPolicyError(retiredModelNotice(model), 400, "model_retired");
   if (!freeModels(provider).includes(model))
     throw new HqPolicyError(
       `Model “${model}” is not on the ${provider} free allowlist. Paid models are blocked.`,
