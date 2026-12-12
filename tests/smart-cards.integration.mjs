@@ -4,6 +4,7 @@ import { mkdir } from "node:fs/promises";
 import { Pool } from "pg";
 import { chromium } from "playwright";
 import { grantFixturePlan } from "./support/fixtures.mjs";
+import { declineAnalytics } from "./support/analytics-consent.mjs";
 
 const origin = process.env.TEST_APP_URL;
 const database = process.env.TEST_DATABASE_URL;
@@ -107,10 +108,12 @@ try {
   await mkdir("test-results", { recursive: true });
   const browser = await chromium.launch();
   try {
-    const workspace = await browser.newPage({
+    const workspaceContext = await browser.newContext({
       viewport: { width: 390, height: 844 },
       extraHTTPHeaders: { Cookie: owner },
     });
+    await declineAnalytics(workspaceContext);
+    const workspace = await workspaceContext.newPage();
     await workspace.goto(`${origin}/app/smart-cards`);
     await workspace.getByRole("heading", { name: "Wallet & sharing" }).waitFor();
     assert.equal(await workspace.getByText("Setup pending", { exact: true }).count(), 2);
@@ -120,7 +123,9 @@ try {
     await workspace.getByRole("heading",{name:"Programmable NFC products"}).waitFor();
     await workspace.screenshot({path:"test-results/marketing-nfc-mobile.png",fullPage:true});
     await workspace.getByRole("link",{name:"Manage NFC products"}).click();
-    await workspace.getByText("Program tap destination",{exact:true}).click();
+    const tapDestination = workspace.getByText("Program tap destination",{exact:true});
+    await tapDestination.evaluate((node) => node.scrollIntoView({ block: "center" }));
+    await tapDestination.click();
     await workspace.getByLabel("Tap opens",{exact:true}).selectOption("review");
     await workspace.getByLabel("HTTPS destination",{exact:true}).fill("https://g.page/r/test/review");
     await workspace.getByRole("button",{name:"Save tap destination",exact:true}).click();
