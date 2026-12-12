@@ -2,12 +2,14 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { chromium } from "playwright";
+import { declineAnalytics } from "./support/analytics-consent.mjs";
 const origin="http://localhost:3100";
 const browser=await chromium.launch({headless:true});
 const errors=[],results=[],apiTimings=[];
 fs.mkdirSync("test-results",{recursive:true});
 try {
   const guest=await browser.newContext(),member=await browser.newContext(),admin=await browser.newContext();
+  for (const context of [guest, member, admin]) await declineAnalytics(context);
   await member.addInitScript(()=>localStorage.setItem("zenvio-link-prompt-skipped","1"));
   for (const [context,email] of [[member,"alice@example.com"],[admin,"owner@example.com"]]) {
     const r=await context.request.post(origin+"/api/auth",{headers:{Origin:origin},data:{action:"sign-in",email,password:"An-isolated-password-123456789!"}});
