@@ -51,7 +51,15 @@ const addons = load("src/lib/billing-addons.ts", { "./server": serverMocks });
 
 const DRAFT_ID = "11111111-1111-4111-8111-111111111111";
 
-function fixture({ stripeDown = false, failPriceFor = null, addon = null, coupon = null, subscription = null } = {}) {
+function fixture({
+  stripeDown = false,
+  failPriceFor = null,
+  addon = null,
+  coupon = null,
+  subscription = null,
+  lockBusy = false,
+  unlockFails = false,
+} = {}) {
   const events = [];
   const ops = new Map();
   const prices = [];
@@ -117,7 +125,8 @@ function fixture({ stripeDown = false, failPriceFor = null, addon = null, coupon
       if (row) {
         row.state = "failed";
         row.error = params[1];
-        if (params[2]) row.result = JSON.parse(params[2]);
+        // Only the branch failures carry a result payload in $3.
+        if (s.includes("result=$3") && params[2]) row.result = JSON.parse(params[2]);
       }
       return { rows: [], rowCount: 1 };
     }
@@ -125,6 +134,15 @@ function fixture({ stripeDown = false, failPriceFor = null, addon = null, coupon
       const row = ops.get(params[0]);
       if (row && row.state !== "succeeded") row.result = JSON.parse(params[1]);
       return { rows: [], rowCount: 1 };
+    }
+    if (s.includes("pg_try_advisory_lock")) {
+      if (lockBusy) return { rows: [{ ok: false }], rowCount: 1 };
+      events.push("db:lock");
+      return { rows: [{ ok: true }], rowCount: 1 };
+    }
+    if (s.includes("pg_advisory_unlock")) {
+      if (unlockFails) throw new Error("connection lost before unlock");
+      return { rows: [{ ok: true }], rowCount: 1 };
     }
     if (s.includes("pg_advisory")) return { rows: [], rowCount: 1 };
     if (s.includes("SELECT * FROM private.subscriptions WHERE user_id=$1")) {
@@ -205,7 +223,12 @@ function fixture({ stripeDown = false, failPriceFor = null, addon = null, coupon
     return { rows: [], rowCount: 0 };
   }
 
-  const client = { query, release() {} };
+  const client = {
+    query,
+    release(arg) {
+      events.push(arg === true ? "db:release_destroy" : "db:release");
+    },
+  };
   const pool = { query, connect: async () => client };
 
   const stripe = {
@@ -495,6 +518,34 @@ test("a confirmed subscription change commits first and saves locally in its own
   assert.ok(update > firstCommit, "Stripe runs after the transaction ends");
   assert.ok(save > update, "the local record is written after Stripe confirms");
   assert.ok(saveCommit > save, "the local write is committed on its own");
+});
+
+test("a second change for the same customer fails closed instead of blocking", async () => {
+  const f = fixture({ subscription: {}, lockBusy: true });
+  await assert.rejects(
+    f.run({ action: "change", userId: "user-1", previewId: "preview", confirm: true, amountDue: 1 }),
+    (error) => error.status === 409 && /in progress/i.test(error.message),
+  );
+  assert.equal(f.events.filter((e) => e.startsWith("stripe:")).length, 0);
+  assert.ok(!f.events.includes("db:lock"));
+});
+
+test("a failed unlock discards the connection rather than returning it holding the lock", async () => {
+  const f = fixture({ subscription: {}, unlockFails: true });
+  const result = await f.run({ action: "preview", userId: "user-1", plan: "individual" });
+
+  assert.equal(result.ok, true);
+  assert.ok(f.events.includes("db:lock"), "the lock was taken");
+  assert.ok(f.events.includes("db:release_destroy"), "the connection is destroyed");
+  assert.ok(!f.events.includes("db:release"), "it is not returned to the pool");
+});
+
+test("a clean preview returns its connection to the pool", async () => {
+  const f = fixture({ subscription: {} });
+  await f.run({ action: "preview", userId: "user-1", plan: "individual" });
+
+  assert.ok(f.events.includes("db:release"));
+  assert.ok(!f.events.includes("db:release_destroy"));
 });
 
 test("a skipped bulk add-on reports the status that is stored", async () => {

@@ -10,7 +10,7 @@ test("catalog validation keeps fixed included seats, rejects invalid money, and 
 function fixture({accepted=false,mismatch=false,expired=false,recovery=false,promoFail=false,addonFail=false,stripeDown=false}={}){
  const records=new Map(),coupons=new Map(),addons=new Map(),writes=[],queries=[];let updates=0,reads=0,committed=false;
  addons.set("ai_100",{id:"ai_100",name:"100 AI credits",amount_cents:299,quantity:100,unit:"aiCredits",recurring:false,available:false,sync_status:"pending",stripe_product_id:null,stripe_price_id:null});
- const db={release(){},async query(sql,args=[]){queries.push(sql);
+ const db={release(){},async query(sql,args=[]){queries.push(sql);if(sql.includes("pg_try_advisory_lock"))return {rows:[{ok:true}],rowCount:1};if(sql.includes("pg_advisory_unlock"))return {rows:[{ok:true}],rowCount:1};
  if(sql==="BEGIN"||sql.startsWith("BEGIN")){committed=false;}
  if(sql==="COMMIT"||sql.startsWith("COMMIT")){committed=true;for(const a of addons.values())delete a._txn;}
  if(sql==="ROLLBACK"||sql.startsWith("ROLLBACK")){

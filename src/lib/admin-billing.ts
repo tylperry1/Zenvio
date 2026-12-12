@@ -52,6 +52,10 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
     pool = getPool(),
     db = await pool.connect();
   let committed = false;
+  // Set when a session advisory lock could not be released. The connection is
+  // then destroyed instead of returned to the pool, which releases every lock
+  // it may still hold.
+  let discardConnection = false;
 
   type StripeAccess =
     | { stripe: Awaited<ReturnType<typeof stripeClient>>; pending: null }
@@ -655,8 +659,18 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
         // transaction locks, survive the COMMIT below. No transaction is held while
         // Stripe is called, and the locks are released in the finally block.
         const locks: string[] = [];
+        // Fail closed instead of blocking: a second change for the same customer
+        // is refused at once, so a held lock can never turn into a stalled request.
         const holdLock = async (key: string) => {
-          await db.query("SELECT pg_advisory_lock(hashtextextended($1,0))", [key]);
+          const acquired = (
+            await db.query("SELECT pg_try_advisory_lock(hashtextextended($1,0)) AS ok", [key])
+          ).rows[0]?.ok;
+          if (acquired !== true) {
+            throw new ApiError(
+              "Another billing change is in progress for this customer. Try again in a moment.",
+              409,
+            );
+          }
           locks.push(key);
         };
         try {
@@ -923,10 +937,21 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
         }
         } finally {
           for (const key of locks.reverse()) {
-            await db.query("SELECT pg_advisory_unlock(hashtextextended($1,0))", [key]).catch(
-              () => {
-                /* the connection is closed below if this fails */
-              },
+            try {
+              const unlocked = (
+                await db.query("SELECT pg_advisory_unlock(hashtextextended($1,0)) AS ok", [key])
+              ).rows[0]?.ok;
+              if (unlocked !== true) discardConnection = true;
+            } catch {
+              discardConnection = true;
+            }
+          }
+          if (discardConnection) {
+            // Fail closed: a connection that may still hold this customer's lock
+            // must never go back to the pool. Closing it releases every session
+            // lock it holds, so the next request cannot inherit it.
+            console.error(
+              "Zenvio billing: session lock release failed; the connection will be discarded.",
             );
           }
         }
@@ -969,6 +994,6 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
           503,
         );
   } finally {
-    db.release();
+    db.release(discardConnection ? true : undefined);
   }
 }
