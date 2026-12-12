@@ -8,10 +8,10 @@ async function controls(value){const r=await request("/api/admin/launch/controls
 try{
  assert.equal((await request("/api/admin/launch/controls",null,member.cookie)).status,403);
  await controls({signupEnabled:false});
- assert.equal((await request("/api/auth",{action:"sign-up",email:"blocked-release@example.com",name:"Blocked Signup",password})).status,403);
+ assert.equal((await request("/api/auth",{action:"sign-up",acceptTerms:true,email:"blocked-release@example.com",name:"Blocked Signup",password})).status,403);
  assert.equal((await login("alice@example.com")).status,200);
  await controls({invitationOnly:true});
- assert.equal((await request("/api/auth",{action:"sign-up",email:"blocked-beta@example.com",name:"Blocked Beta",password})).status,403);
+ assert.equal((await request("/api/auth",{action:"sign-up",acceptTerms:true,email:"blocked-beta@example.com",name:"Blocked Beta",password})).status,403);
  await controls({waitlistEnabled:false});
  assert.equal((await request("/api/early-access",{name:"Waitlist Fixture",email:"waitlist-release@example.com",consent:true})).status,404);
  assert.equal((await request("/api/admin/launch/controls",{controls:{...initial,checkoutEnabled:true},reason:"Must reject unverified billing"},owner.cookie)).status,409);
@@ -19,7 +19,7 @@ try{
  assert.equal((await request("/api/workspace",null,member.cookie)).status,503);
  assert.equal((await request("/api/admin/launch/controls",null,owner.cookie)).status,200);
  await controls(initial);
- const fresh=await request("/api/auth",{action:"sign-up",email:"disposable-release@example.com",name:"Disposable Release",password});assert.equal(fresh.status,200,JSON.stringify(fresh.data));
+ const fresh=await request("/api/auth",{action:"sign-up",acceptTerms:true,email:"disposable-release@example.com",name:"Disposable Release",password});assert.equal(fresh.status,200,JSON.stringify(fresh.data));
  // Admin billing no longer exposes the raw catalog; build the superseded
  // snapshot with the one allowance this fixture exercises.
  const catalogSnapshot={allowances:{individual:{storageBytes:4}}};

@@ -13,7 +13,7 @@ if(!url||!['localhost','127.0.0.1'].includes(new URL(url).hostname)||!['localhos
 const db=new Pool({connectionString:url});
 async function call(path,data,cookie){const r=await fetch(origin+path,{method:data?'POST':'GET',headers:{Origin:origin,'Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},...(data?{body:JSON.stringify(data)}:{})});return {status:r.status,data:await r.json(),cookie:r.headers.getSetCookie().map(x=>x.split(';')[0]).join('; ')};}
 try{
- const suffix=Date.now(),a=await call('/api/auth',{action:'sign-up',name:'Launch A',email:`launch-a-${suffix}@example.com`,password:'Fixture-password-123456789!'}),b=await call('/api/auth',{action:'sign-up',name:'Launch B',email:`launch-b-${suffix}@example.com`,password:'Fixture-password-123456789!'}); assert.equal(a.status,200);assert.equal(b.status,200);
+ const suffix=Date.now(),a=await call('/api/auth',{action:'sign-up',acceptTerms:true,name:'Launch A',email:`launch-a-${suffix}@example.com`,password:'Fixture-password-123456789!'}),b=await call('/api/auth',{action:'sign-up',acceptTerms:true,name:'Launch B',email:`launch-b-${suffix}@example.com`,password:'Fixture-password-123456789!'}); assert.equal(a.status,200);assert.equal(b.status,200);
  // Growth tools are a Professional surface; entitlement stays server-enforced.
  await grantFixturePlan(db,`launch-a-${suffix}@example.com`);
  await grantFixturePlan(db,`launch-b-${suffix}@example.com`);
@@ -155,9 +155,9 @@ try{
 
  {
  // New SaaS credits share one owner pool. These are disposable SQL-only fixtures.
- const catalog=await import('../src/lib/pricing-catalog.mjs');
+ const catalog=await import('../src/lib/pricing-catalog.mjs'),entitlement=await import('../src/lib/subscription-entitlement.mjs');
  const filename=path.resolve('src/lib/subscription-usage.ts'),usageModule=new Module(filename);
- usageModule.require=id=>id==='./db'?{getPool:()=>db}:id==='./server'?{ApiError:FixtureApiError}:id==='./pricing-catalog.mjs'?catalog:{};
+ usageModule.require=id=>id==='./db'?{getPool:()=>db}:id==='./server'?{ApiError:FixtureApiError}:id==='./pricing-catalog.mjs'?catalog:id==='./subscription-entitlement.mjs'?entitlement:{};
  usageModule._compile(ts.transpileModule(fs.readFileSync(filename,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,filename);
  await db.query("insert into private.subscriptions(user_id,plan,status,catalog_version,seats,envelope_allowance) values($1,'business','active','2026-11-v4',3,30) on conflict(user_id) do update set plan='business',status='active',catalog_version='2026-11-v4',seats=3,envelope_allowance=30",[owner]);
  const run=async(ref,n)=>{const c=await db.connect();try{await c.query('begin');const id=await usageModule.exports.reserveSubscriptionUnits(c,owner,'aiCredits',n,ref);await c.query('commit');return id;}catch(e){await c.query('rollback');throw e;}finally{c.release();}};

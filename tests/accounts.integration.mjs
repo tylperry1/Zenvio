@@ -20,7 +20,7 @@ try {
  assert.equal((await request('/api/config')).data.accounts,true);
  assert.equal((await request('/api/admin')).status,401);
  assert.equal((await request('/api/workspace')).status,401);
- assert.equal((await auth({action:'sign-up',email:accounts.owner,name:'Owner',password:secret})).status,403);
+ assert.equal((await auth({action:'sign-up',acceptTerms:true,email:accounts.owner,name:'Owner',password:secret})).status,403);
  assert.equal((await request('/api/owner/setup',{method:'POST',data:{token:'bad',name:'Owner',password:secret}})).status,403);
  const ownerData={token:process.env.TEST_OWNER_TOKEN,name:'Owner',password:secret};
  const setup=await request('/api/owner/setup',{method:'POST',data:ownerData});
@@ -35,7 +35,7 @@ try {
  assert.equal(insights.data.metrics.new_accounts_30d,1);
  assert.equal(insights.data.services.account_email,false);
 
- const member=await auth({action:'sign-up',email:accounts.member,name:'Member',password:secret});
+ const member=await auth({action:'sign-up',acceptTerms:true,email:accounts.member,name:'Member',password:secret});
  assert.equal(member.status,200,JSON.stringify(member.data));assert(member.cookie);
  const workspace=await request('/api/workspace',{cookie:member.cookie});
  assert.equal(workspace.status,200,JSON.stringify(workspace.data));assert.equal(workspace.data.platformRole,'member');

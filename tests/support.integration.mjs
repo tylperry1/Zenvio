@@ -18,7 +18,7 @@ async function request(path, data, cookie, headers = {}) {
 const nonce = randomUUID();
 const password = "Support-fixture-password-12345!";
 async function account(email) {
-  const result = await request("/api/auth", { action: "sign-up", name: "Support Fixture", email, password });
+  const result = await request("/api/auth", { action: "sign-up", acceptTerms: true, name: "Support Fixture", email, password });
   assert.equal(result.status, 200, await result.text());
   return result.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
 }

@@ -2,6 +2,7 @@
 // Requires the disposable localhost fixture; never point this at production.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { declineAnalytics } from "./support/analytics-consent.mjs";
 
 const origin = process.env.TEST_APP_URL;
 if (!origin || !["localhost", "127.0.0.1"].includes(new URL(origin).hostname)) {
@@ -114,6 +115,7 @@ try {
       viewport: { width: viewport.width, height: viewport.height },
       storageState,
     });
+    await declineAnalytics(context);
     const page = await context.newPage();
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("crash", () => errors.push(`${viewport.name}px renderer crashed`));

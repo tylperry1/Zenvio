@@ -10,7 +10,7 @@ try{
  // Creating a document sends an e-sign envelope, which is paid-only in the unified catalog.
  await grantFixturePlan(db,'member@example.com');
  assert.equal((await request('/api/documents')).status,401);
- const temp=await request('/api/auth',{data:{action:'sign-up',name:'Temporary User',email:'temp-admin@example.com',password:'A-test-password-with-12-characters!'}});assert.equal(temp.status,200);
+ const temp=await request('/api/auth',{data:{action:'sign-up',acceptTerms:true,name:'Temporary User',email:'temp-admin@example.com',password:'A-test-password-with-12-characters!'}});assert.equal(temp.status,200);
  const tempId=(await db.query('SELECT id FROM public."user" WHERE email=$1',['temp-admin@example.com'])).rows[0].id;
  const edit=await request('/api/admin/users',{cookie:owner.cookie,data:{action:'edit',id:tempId,name:'Updated User',email:'temp-updated@example.com',timezone:'America/Chicago',reason:'Integration edit'}});assert.equal(edit.status,200,JSON.stringify(edit.data));
  assert.equal((await request('/api/workspace',{cookie:temp.cookie})).status,401);
