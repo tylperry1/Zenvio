@@ -57,7 +57,7 @@ jobs:
           echo "development server failed to become ready" >&2
           tail -n 200 /tmp/zenvio-dev.log >&2 || true
           exit 1
-      - run: REPEAT=2 node tests/hydration-diagnose.mjs
+      - run: TARGET=/app WIDTHS=414,375,390,320,430 REPEAT=60 node tests/hydration-diagnose.mjs
       - name: Development server log
         if: always()
         run: tail -n 200 /tmp/zenvio-dev.log

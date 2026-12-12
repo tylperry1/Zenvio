@@ -1,6 +1,8 @@
-// Diagnostic only: repeats the exact mobile-assistant.browser.mjs flow and
+// Diagnostic only: repeats the mobile-assistant.browser.mjs page loads and
 // prints every hydration failure with the page, viewport and repeat that
 // produced it. This is not a gate; it never asserts.
+//
+// TARGET=/app loads one path only, WIDTHS=414,375 narrows the viewports.
 import { chromium } from "playwright";
 import { declineAnalytics } from "./support/analytics-consent.mjs";
 
@@ -10,16 +12,11 @@ if (!origin || !["localhost", "127.0.0.1"].includes(new URL(origin).hostname)) {
 }
 const password = "An-isolated-password-123456789!";
 const repeat = Number(process.env.REPEAT || 3);
-const widths = [
-  { name: "320", width: 320, height: 700 },
-  { name: "375", width: 375, height: 812 },
-  { name: "390", width: 390, height: 844 },
-  { name: "414", width: 414, height: 896 },
-  { name: "430", width: 430, height: 932 },
-  { name: "tablet", width: 768, height: 1024 },
-  { name: "desktop", width: 1280, height: 900 },
-];
-const pages = [
+const allWidths = [320, 375, 390, 414, 430, 768, 1280];
+const widths = process.env.WIDTHS
+  ? process.env.WIDTHS.split(",").map((value) => Number(value.trim())).filter(Boolean)
+  : allWidths;
+const allPages = [
   { name: "Plan & Billing", path: "/app/billing" },
   { name: "Home", path: "/app" },
   { name: "Calendar", path: "/app/calendar" },
@@ -28,6 +25,8 @@ const pages = [
   { name: "Admin", path: "/admin" },
   { name: "Admin suppliers", path: "/admin/suppliers" },
 ];
+const target = process.env.TARGET || "";
+const pages = target ? [{ name: "target", path: target }] : allPages;
 const interesting = /hydrat|did not match|server rendered|#4[12][0-9]/i;
 
 const browser = await chromium.launch({
@@ -58,40 +57,42 @@ const matches = [];
 const others = [];
 let loads = 0;
 for (let run = 1; run <= repeat; run += 1) {
-  for (const viewport of widths) {
+  for (const width of widths) {
     const context = await browser.newContext({
-      viewport: { width: viewport.width, height: viewport.height },
+      viewport: { width, height: width <= 640 ? 700 : 900 },
       storageState,
     });
     await declineAnalytics(context);
     const page = await context.newPage();
     const record = (kind, text) => {
-      const line = `${kind} ${viewport.width}px run ${run}/${repeat} ${page.url()} :: ${String(text).split("\n")[0].slice(0, 400)}`;
+      const line = `${kind} ${width}px run ${run}/${repeat} ${page.url()} :: ${String(text).split("\n")[0].slice(0, 400)}`;
       matches.push(line);
-      if (interesting.test(text)) console.log(`HIT ${line}`);
-      else others.push(line);
+      if (interesting.test(text)) {
+        console.log(`HIT ${kind} ${width}px run ${run}/${repeat} ${page.url()}`);
+        console.log(String(text).slice(0, 4000));
+      } else others.push(line);
     };
     page.on("pageerror", (error) => record("pageerror", error.message));
     page.on("console", (message) => {
       if (message.type() === "error" || message.type() === "warning") record("console." + message.type(), message.text());
     });
-    for (const target of pages) {
-      await page.goto(origin + target.path, { waitUntil: "domcontentloaded" });
+    for (const entry of pages) {
+      await page.goto(origin + entry.path, { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(350);
       loads += 1;
+      if (target) continue;
       // Same interactions as the gate: end-of-page scroll, the More sheet, and
       // the customer dialog that opens from ?new=1.
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
       await page.waitForTimeout(150);
-      if (viewport.width <= 640 && target.path === "/app/billing") {
-        const more = page.locator(".shell-bottom-nav button").last();
-        await more.click();
+      if (width <= 640 && entry.path === "/app/billing") {
+        await page.locator(".shell-bottom-nav button").last().click();
         await page.locator(".shell-more").waitFor();
         await page.locator(".shell-more-close").click();
         await page.locator(".shell-more").waitFor({ state: "hidden" });
       }
     }
-    if (viewport.width <= 640) {
+    if (!target && width <= 640) {
       await page.goto(origin + "/app/clients?new=1", { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(400);
       loads += 1;
@@ -101,9 +102,7 @@ for (let run = 1; run <= repeat; run += 1) {
 }
 await browser.close();
 
-const hits = matches.filter((line) => interesting.test(line));
 console.log(`loads examined: ${loads}`);
-console.log(`hydration hits: ${hits.length}`);
-for (const line of hits) console.log(`HIT ${line}`);
+console.log(`hydration hits: ${matches.filter((line) => interesting.test(line)).length}`);
 console.log(`other console errors/warnings: ${others.length}`);
-for (const line of others.slice(0, 80)) console.log(`OTHER ${line}`);
+for (const line of others.slice(0, 40)) console.log(`OTHER ${line}`);
