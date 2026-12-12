@@ -6,10 +6,6 @@ export const staffPermissions = {
     label: "Overview & accounts",
     description: "Platform metrics, customer accounts, appointment types and sessions.",
   },
-  "early-access": {
-    label: "Early-access signups",
-    description: "Waitlist signups and confirmation status.",
-  },
   support: {
     label: "Customer support",
     description: "Support Operations Center and live inbox: tickets, SLA, escalations, notes, and saved replies.",
@@ -46,7 +42,6 @@ export function isStaffPermission(value: unknown): value is StaffPermission {
 // Where each console area lives, in navigation order (Command Center IA).
 export const sectionHome: Record<StaffPermission, string> = {
   accounts: "/admin",
-  "early-access": "/admin/early-access",
   feedback: "/admin/feedback",
   support: "/admin/support-ops",
   subscriptions: "/admin/operations?section=subscriptions",

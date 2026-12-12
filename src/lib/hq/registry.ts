@@ -193,7 +193,7 @@ export const toolCatalog = {
     label: "Growth snapshot",
     department: "marketing",
     description:
-      "Counts Zenvio accounts, early-access signups and connected growth records.",
+      "Counts Zenvio accounts and connected growth records.",
     mutates: false,
   },
   workload_report: {

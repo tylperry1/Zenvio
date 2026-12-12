@@ -127,8 +127,6 @@ test("public comparison and pricing copy come from the catalog, not hardcoded va
 
   const early = fs.readFileSync("src/app/early-access/page.tsx", "utf8");
   assert.doesNotMatch(early, /29\.99|49\.99/);
-  const mail = fs.readFileSync("src/lib/early-access-mail.ts", "utf8");
-  assert.doesNotMatch(mail, /29\.99|49\.99/);
 });
 
 function webhookFixture(state = {}) {

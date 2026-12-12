@@ -93,15 +93,6 @@ export const adminNavGroups: AdminNavGroup[] = [
         hint: "privacy gdpr ccpa deletion access dsar rights request appeal",
       },
       {
-        id: "early-access",
-        icon: "clock",
-        label: "Early access",
-        href: "/admin/early-access",
-        permission: "early-access",
-        note: "Waitlist signups and confirmation status",
-        hint: "waitlist signups invitations",
-      },
-      {
         id: "team",
         icon: "contact",
         label: "Team & access",
@@ -343,7 +334,6 @@ export function resolveAdminNavId(pathname: string, searchParams: URLSearchParam
   }
   if (path === "/admin/billing") return "billing-center";
   if (path === "/admin/financial-intelligence") return "financial-intelligence";
-  if (path === "/admin/early-access") return "early-access";
   if (path === "/admin/entitlements") return "entitlements";
   if (path === "/admin/assistant") return "assistant";
   if (path === "/admin/compliance" || path.startsWith("/admin/compliance/")) return "compliance";

@@ -46,7 +46,7 @@ const planLabel = (p: string | null) =>
 // Presets make common roles one click; individual toggles stay editable.
 const presets: { label: string; permissions: Permission[] | "all" }[] = [
   { label: "Full access", permissions: "all" },
-  { label: "Support", permissions: ["accounts", "feedback", "early-access", "subscriptions", "audit"] },
+  { label: "Support", permissions: ["accounts", "feedback", "subscriptions", "audit"] },
   { label: "Billing", permissions: ["subscriptions", "pricing", "entitlements"] },
   { label: "Commerce", permissions: ["marketplace"] },
   { label: "Engineering", permissions: ["health", "integrations", "assistant", "audit"] },

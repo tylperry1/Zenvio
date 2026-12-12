@@ -13,7 +13,7 @@ try{
  await controls({invitationOnly:true});
  assert.equal((await request("/api/auth",{action:"sign-up",email:"blocked-beta@example.com",name:"Blocked Beta",password})).status,403);
  await controls({waitlistEnabled:false});
- assert.equal((await request("/api/early-access",{name:"Waitlist Fixture",email:"waitlist-release@example.com",consent:true})).status,409);
+ assert.equal((await request("/api/early-access",{name:"Waitlist Fixture",email:"waitlist-release@example.com",consent:true})).status,404);
  assert.equal((await request("/api/admin/launch/controls",{controls:{...initial,checkoutEnabled:true},reason:"Must reject unverified billing"},owner.cookie)).status,409);
  await controls({maintenance:true});
  assert.equal((await request("/api/workspace",null,member.cookie)).status,503);
