@@ -237,8 +237,9 @@ try {
   const businessGroup = workspaceMenu.locator("#workspace-navigation [data-group='Business']");
   await businessGroup.waitFor();
   assert.equal(await businessGroup.count(), 1);
-  assert.equal(await businessGroup.getAttribute("open"),null);
-  await businessGroup.locator("summary").click();
+  const businessHeading = businessGroup.locator(".shell-nav-heading");
+  if (await businessGroup.getAttribute("data-open") !== "true") await businessHeading.click();
+  assert.equal(await businessHeading.getAttribute("aria-expanded"), "true");
   await businessGroup.getByRole("link",{name:"Team",exact:true}).waitFor();
   await workspaceMenu.screenshot({path:"test-results/workspace-menu-compact.png"});
   const settingsNav = adminMenu.getByRole("navigation", { name: "Platform", exact: true });
