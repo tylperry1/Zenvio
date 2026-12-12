@@ -7,7 +7,7 @@ const serverMocks={ApiError,uuid:v=>v,string:(v,label)=>{if(v==null||v==="")thro
 const billingCoupons=load("src/lib/billing-coupons.ts",{"./server":serverMocks});
 const billingAddons=load("src/lib/billing-addons.ts",{"./server":serverMocks});
 test("catalog validation keeps fixed included seats, rejects invalid money, and clones allowances",()=>{const draft=JSON.parse(JSON.stringify(catalog.defaultCatalog));draft.offers[0].monthly=3500;draft.offers[1].seats=999;const clean=catalog.validateCatalog(draft);assert.equal(clean.offers[0].monthly,3500);assert.equal(clean.offers[1].seats,3);clean.allowances.team.aiCredits=999;assert.equal(offers.monthlyAllowances.team.aiCredits,450);for(const amount of [NaN,0,-1,1.25,1000001]){draft.offers[0].monthly=amount;assert.throws(()=>catalog.validateCatalog(draft));}});
-function fixture({accepted=false,mismatch=false,expired=false,recovery=false,promoFail=false,addonFail=false}={}){
+function fixture({accepted=false,mismatch=false,expired=false,recovery=false,promoFail=false,addonFail=false,stripeDown=false}={}){
  const records=new Map(),coupons=new Map(),addons=new Map(),writes=[],queries=[];let updates=0,reads=0,committed=false;
  addons.set("ai_100",{id:"ai_100",name:"100 AI credits",amount_cents:299,quantity:100,unit:"aiCredits",recurring:false,available:false,sync_status:"pending",stripe_product_id:null,stripe_price_id:null});
  const db={release(){},async query(sql,args=[]){queries.push(sql);
@@ -65,7 +65,7 @@ function fixture({accepted=false,mismatch=false,expired=false,recovery=false,pro
  if(sql.includes("INSERT INTO private.billing_addon_audit"))return {rows:[]};
  return {rows:[],rowCount:0};}};
  const stripe={subscriptions:{retrieve:async()=>({revision:++reads,id:"sub_own",status:"active",customer:mismatch?"cus_other":"cus_own",metadata:{user_id:"target"},items:{data:[]}}),update:async(_id,data,options)=>{updates++;writes.push({data,options});return {id:"sub_own"};}},coupons:{create:async p=>{writes.push(p);return {id:"coupon"};}},promotionCodes:{list:async()=>({data:[]}),create:async(_p,opts)=>{writes.push({promoKey:opts?.idempotencyKey});if(promoFail)throw new Error("promotion code already exists");return {id:"promo",code:"LAUNCH"};},update:async()=>({id:"promo",active:true}),retrieve:async()=>({id:"promo",active:true})},products:{retrieve:async()=>{const e=new Error("missing");e.code="resource_missing";throw e;},create:async()=>{if(addonFail)throw new Error("stripe product create failed");return {id:"prod_addon"};},update:async()=>({})},prices:{list:async()=>({data:[]}),retrieve:async()=>({unit_amount:299,currency:"usd",recurring:null,active:true,product:"prod_addon"}),create:async()=>({id:"price_addon"})}};
- const service=load("src/lib/admin-billing.ts",{"./db":{getPool:()=>({query:db.query,connect:async()=>db})},"./billing":{stripeClient:async()=>stripe},"./server":serverMocks,"./launch-controls":{sandboxAccepted:async()=>accepted},"./billing-catalog":catalog,"./subscription-management":{saveSubscription:async()=>{}},"./billing-coupons":billingCoupons,"./billing-addons":billingAddons});
+ const service=load("src/lib/admin-billing.ts",{"./db":{getPool:()=>({query:db.query,connect:async()=>db})},"./billing":{stripeClient:async()=>{if(stripeDown)throw new ApiError("Online billing isn’t available right now. Please try again later or contact support.",503);return stripe;}},"./server":serverMocks,"./launch-controls":{sandboxAccepted:async()=>accepted},"./billing-catalog":catalog,"./subscription-management":{saveSubscription:async()=>{}},"./billing-coupons":billingCoupons,"./billing-addons":billingAddons});
  return {run:input=>service.adminBilling("owner",{operationId:"operation",reason:"Authorized fixture",...input}),records,coupons,addons,writes,queries,get updates(){return updates;},get reads(){return reads;}};
 }
 test("draft operations are idempotent and conflicting replay is rejected",async()=>{const f=fixture(),input={action:"draft",catalog:catalog.defaultCatalog};assert.deepEqual(await f.run(input),{ok:true,id:"draft"});assert.deepEqual(await f.run(input),{ok:true,id:"draft"});assert.equal(f.queries.filter(q=>q.startsWith("INSERT INTO private.billing_catalog_versions")).length,1);await assert.rejects(f.run({...input,reason:"Different payload"}),/identifier/);});
@@ -101,6 +101,18 @@ test("coupon code reuse with a different definition is rejected",async()=>{
     (e)=>e.status===409&&/different discount|already exists/i.test(e.message),
   );
   assert.equal(f.coupons.size,1);
+});
+
+test("a missing Stripe configuration keeps the coupon saved and pending",async()=>{
+  const f=fixture({accepted:true,stripeDown:true});
+  const result=await f.run({action:"coupon",percent:50,months:3,code:"LAUNCH",maxRedemptions:100});
+  assert.equal(result.pending,true);
+  assert.equal(result.syncStatus,"pending");
+  assert.equal(result.couponId,"coupon-local");
+  assert.equal(f.coupons.get("coupon-local")?.sync_status,"pending");
+  assert.equal(f.coupons.get("coupon-local")?.stripe_coupon_id,null);
+  assert.equal(f.writes.length,0);
+  assert.match(result.message,/saved locally/i);
 });
 
 test("failed single add-on sync keeps sync_status=failed across the committed failure path",async()=>{

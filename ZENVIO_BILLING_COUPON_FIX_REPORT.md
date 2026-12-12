@@ -43,8 +43,8 @@ The pre-create promotion lookup used `catch { /* fall through to create */ }`, s
 1. Validate input and resolve catalog targets (unchanged rules).
 2. Reuse a matching local row, or insert the local coupon with `sync_status = 'pending'` on its own connection.
 3. Record the operation ↔ coupon association durably.
-4. **`COMMIT` the request transaction.**
-5. Claim the synchronization attempt with one atomic `UPDATE` (attempt counter, lease, operation id).
+4. **`COMMIT` the request transaction.** The Stripe client is created only after this point, so a missing key or a key/deployment mode mismatch still leaves a saved, retryable coupon.
+5. Claim the synchronization attempt with one atomic `UPDATE` (attempt counter, lease, operation id). An explicit Retry ignores the lease.
 6. Call Stripe with stable keys and a 20-second total budget.
 7. Persist both Stripe ids and `synced`, or `pending` (retryable), or `failed` (provider rejected the request).
 8. Return `200` with the coupon row and ids on success, `202` with the row on pending, or an error that carries the saved row.
@@ -87,6 +87,8 @@ The pre-create promotion lookup used `catch { /* fall through to create */ }`, s
 | Pause/resume stays in sync | `setPromotionActive` re-reads the live promotion before writing local state (unchanged) |
 | Success only with both Stripe ids | `syncCouponToStripe` final update and the admin branch guard |
 | Timeout → pending, rejection → failed | `isRetryableSyncError` |
+| Stripe client cannot be created (no key, wrong mode) → coupon saved as pending | `admin-billing.ts` coupon branch, `markCouponSyncUnavailable` |
+| A manual Retry reclaims an interrupted attempt without waiting for the lease | `force` claim in `claimCouponSync` |
 
 ### 3.5 Observability
 
@@ -97,11 +99,11 @@ Every attempt writes one JSON line per phase (`billing.coupon.sync`) with the op
 | Check | Result |
 |---|---|
 | `npm run typecheck` | exit 0 |
-| `npm test` | **665 pass, 0 fail** (650 existing + 15 new) |
+| `npm test` | **667 pass, 0 fail** (650 existing + 17 new) |
 | `npx next build` | exit 0, shared JS 103 kB |
-| `node --test tests/coupon-sync-reliability.test.mjs` | 15/15 pass |
+| `node --test tests/coupon-sync-reliability.test.mjs` | 16/16 pass |
 
-New tests cover: percent, fixed-amount, repeating, once and forever coupons; redemption limit, expiry and first-time restriction; a rejected request; a network timeout while creating; a promotion created before a lost response; a retry that must not duplicate either Stripe object; a duplicate submit; a fresh and a stale in-flight lease; disabled coupons; already-synced coupons; secret redaction; the status mapping; and the API/UI contract (`202` pending, progress label, optimistic insert).
+New tests cover: percent, fixed-amount, repeating, once and forever coupons; redemption limit, expiry and first-time restriction; a rejected request; a network timeout while creating; a promotion created before a lost response; a retry that must not duplicate either Stripe object; a duplicate submit; a fresh and a stale in-flight lease; a forced retry that reclaims a fresh lease; a missing Stripe configuration that must keep the coupon saved and pending; disabled coupons; already-synced coupons; secret redaction; the status mapping; and the API/UI contract (`202` pending, progress label, optimistic insert).
 
 Existing tests still pass, including `tests/release-security.test.mjs`, which drives the real `adminBilling()` code against a fake pool and Stripe and checks that a failed sync keeps a retryable row.
 

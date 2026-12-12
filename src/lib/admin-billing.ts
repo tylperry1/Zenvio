@@ -14,6 +14,7 @@ import {
   couponDefinitionMatches,
   insertLocalCoupon,
   listBillingCoupons,
+  markCouponSyncUnavailable,
   parseCouponInput,
   productsForTargets,
   setPromotionActive,
@@ -99,6 +100,185 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
           "Stripe sandbox lifecycle acceptance is required before billing mutations.",
           409,
         );
+      if (action === "coupon" || action === "coupon-retry") {
+        // Persist local coupon even when Stripe sync fails so admins can retry.
+        // Success is only returned after both Stripe coupon + promotion code exist.
+        let couponId: string;
+        if (action === "coupon") {
+          const legacyCompat =
+            input.discountType == null &&
+            input.percent != null &&
+            (input.months != null || input.durationInMonths != null);
+          const parsed = parseCouponInput(
+            legacyCompat
+              ? {
+                  ...input,
+                  discountType: "percent",
+                  duration: "repeating",
+                  durationInMonths: input.months ?? input.durationInMonths,
+                  catalogTargets: (input.catalogTargets as CatalogTarget[]) || ["v3"],
+                }
+              : input,
+          );
+          const products = productsForTargets(parsed.catalogTargets || ["v3"]);
+          // Reuse coupon from a prior failed attempt of this operation, or an existing code row
+          // whose normalized definition matches (targets/duration/eligibility). Else 409.
+          // Same-op reuse (failed or pending durable associate) keeps couponId on the operation.
+          const priorCouponId =
+            prior.result && typeof prior.result === "object"
+              ? (prior.result as { couponId?: string }).couponId
+              : null;
+          if (priorCouponId) {
+            couponId = String(priorCouponId);
+          } else {
+            const existing = (
+              await db.query(
+                "SELECT * FROM private.billing_coupons WHERE lower(code)=lower($1) LIMIT 1",
+                [parsed.code],
+              )
+            ).rows[0];
+            if (existing?.id) {
+              if (!couponDefinitionMatches(existing, parsed, products)) {
+                throw new ApiError(
+                  "A coupon with this code already exists with a different discount, duration, catalog target, or eligibility.",
+                  409,
+                );
+              }
+              couponId = existing.id;
+            } else {
+              // Insert on the pool so coupon identity survives outer rollback (operation_log failure).
+              const local = await insertLocalCoupon(pool, actor, parsed, products);
+              couponId = local.id;
+            }
+          }
+          // Durable op↔coupon association before Stripe so idempotency keys stay stable across retries.
+          await pool.query(
+            `UPDATE private.billing_admin_operations
+                SET result=$2,updated_at=now()
+              WHERE id=$1 AND state<>'succeeded'`,
+            [operation, JSON.stringify({ couponId, syncStatus: "pending" })],
+          );
+          if (prior.result == null || typeof prior.result !== "object") {
+            prior.result = { couponId, syncStatus: "pending" };
+          } else {
+            Object.assign(prior.result as object, { couponId, syncStatus: "pending" });
+          }
+        } else {
+          couponId = uuid(input.couponId);
+        }
+        // Close the transaction before any Stripe call. Holding a transaction (and a
+        // coupon row lock) across provider I/O is what left this request open until
+        // the platform cut it off: the browser then never got a result, while the
+        // locally inserted coupon survived and appeared only after a refresh.
+        await db.query("COMMIT");
+        committed = true;
+
+        // A missing key, or a key that does not match this deployment, must not
+        // lose the coupon: the saved row stays pending and can be retried.
+        let provider: Awaited<ReturnType<typeof stripeClient>>;
+        try {
+          provider = await stripeClient();
+        } catch (clientError) {
+          const message =
+            clientError instanceof ApiError
+              ? clientError.message
+              : "Billing is not available for this deployment.";
+          const saved = await markCouponSyncUnavailable(
+            pool,
+            couponId,
+            actor,
+            operation,
+            message,
+          );
+          const savedRow =
+            saved ??
+            (await pool.query("SELECT * FROM private.billing_coupons WHERE id=$1", [couponId])).rows[0];
+          await pool.query(
+            "UPDATE private.billing_admin_operations SET result=$2,updated_at=now() WHERE id=$1 AND state<>'succeeded'",
+            [operation, JSON.stringify({ couponId, syncStatus: "pending" })],
+          );
+          return {
+            ok: false,
+            pending: true,
+            couponId,
+            syncStatus: "pending",
+            couponRow: savedRow,
+            message: `Coupon saved locally. ${message} Retry sync from the coupon catalog.`,
+          };
+        }
+
+        let outcome;
+        try {
+          outcome = await syncCouponToStripe(pool, provider, couponId, actor, operation, {
+            budgetMs: 20000,
+            // An explicit Retry reclaims an interrupted attempt at once.
+            force: action === "coupon-retry",
+          });
+        } catch (syncError) {
+          // The coupon row is already durable. Record the failure against the
+          // operation, then surface the actionable error (with the saved row).
+          await pool.query(
+            "UPDATE private.billing_admin_operations SET state='failed',error=$2,result=$3,updated_at=now() WHERE id=$1",
+            [
+              operation,
+              syncError instanceof ApiError
+                ? syncError.message
+                : "Stripe coupon synchronization failed.",
+              JSON.stringify({ couponId, syncStatus: "failed" }),
+            ],
+          );
+          throw syncError instanceof ApiError
+            ? syncError
+            : new ApiError(
+                "Stripe coupon synchronization failed. The coupon was saved locally as failed — use Retry sync.",
+                503,
+                { couponId, syncStatus: "failed", retryable: true },
+              );
+        }
+
+        if (outcome.status === "synced" && outcome.row.stripe_promotion_code_id) {
+          const synced = outcome.row;
+          result = {
+            ok: true,
+            couponId: synced.id,
+            coupon: synced.stripe_coupon_id,
+            promotion: synced.stripe_promotion_code_id,
+            code: synced.code,
+            syncStatus: synced.sync_status,
+            couponRow: synced,
+          };
+          // Only a confirmed sync is reported as success, and it is recorded here
+          // because the surrounding transaction was already committed.
+          await pool.query(
+            "UPDATE private.billing_admin_operations SET state='succeeded',result=$2,error=NULL,updated_at=now() WHERE id=$1",
+            [operation, JSON.stringify(result)],
+          );
+          await pool.query(
+            "INSERT INTO private.operation_log(actor_id,action,details) VALUES($1,'admin_billing_'||$2,$3)",
+            [actor, action, JSON.stringify({ operation, reason, couponId, result })],
+          );
+          return result;
+        }
+
+        // Pending is a first-class outcome: the coupon is saved, Stripe is not
+        // confirmed, and the catalog offers Retry sync without a page refresh.
+        const pendingRow = outcome.row;
+        await pool.query(
+          "UPDATE private.billing_admin_operations SET result=$2,updated_at=now() WHERE id=$1 AND state<>'succeeded'",
+          [operation, JSON.stringify({ couponId, syncStatus: "pending" })],
+        );
+        return {
+          ok: false,
+          pending: true,
+          couponId,
+          syncStatus: "pending",
+          couponRow: pendingRow,
+          message: outcome.error
+            ? `Coupon saved locally. ${outcome.error} Retry sync from the coupon catalog.`
+            : "Coupon saved locally. Stripe synchronization is still pending — retry it from the coupon catalog.",
+        };
+      }
+
       const stripe = await stripeClient();
       if (action === "addon-sync") {
         const addonId = string(input.addonId || input.id, "add-on id", 64, 1);
@@ -203,147 +383,6 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
           ok: true,
           version,
           message: "Published for new enrollments. Existing subscriptions are unchanged.",
-        };
-      } else if (action === "coupon" || action === "coupon-retry") {
-        // Persist local coupon even when Stripe sync fails so admins can retry.
-        // Success is only returned after both Stripe coupon + promotion code exist.
-        let couponId: string;
-        if (action === "coupon") {
-          const legacyCompat =
-            input.discountType == null &&
-            input.percent != null &&
-            (input.months != null || input.durationInMonths != null);
-          const parsed = parseCouponInput(
-            legacyCompat
-              ? {
-                  ...input,
-                  discountType: "percent",
-                  duration: "repeating",
-                  durationInMonths: input.months ?? input.durationInMonths,
-                  catalogTargets: (input.catalogTargets as CatalogTarget[]) || ["v3"],
-                }
-              : input,
-          );
-          const products = productsForTargets(parsed.catalogTargets || ["v3"]);
-          // Reuse coupon from a prior failed attempt of this operation, or an existing code row
-          // whose normalized definition matches (targets/duration/eligibility). Else 409.
-          // Same-op reuse (failed or pending durable associate) keeps couponId on the operation.
-          const priorCouponId =
-            prior.result && typeof prior.result === "object"
-              ? (prior.result as { couponId?: string }).couponId
-              : null;
-          if (priorCouponId) {
-            couponId = String(priorCouponId);
-          } else {
-            const existing = (
-              await db.query(
-                "SELECT * FROM private.billing_coupons WHERE lower(code)=lower($1) LIMIT 1",
-                [parsed.code],
-              )
-            ).rows[0];
-            if (existing?.id) {
-              if (!couponDefinitionMatches(existing, parsed, products)) {
-                throw new ApiError(
-                  "A coupon with this code already exists with a different discount, duration, catalog target, or eligibility.",
-                  409,
-                );
-              }
-              couponId = existing.id;
-            } else {
-              // Insert on the pool so coupon identity survives outer rollback (operation_log failure).
-              const local = await insertLocalCoupon(pool, actor, parsed, products);
-              couponId = local.id;
-            }
-          }
-          // Durable op↔coupon association before Stripe so idempotency keys stay stable across retries.
-          await pool.query(
-            `UPDATE private.billing_admin_operations
-                SET result=$2,updated_at=now()
-              WHERE id=$1 AND state<>'succeeded'`,
-            [operation, JSON.stringify({ couponId, syncStatus: "pending" })],
-          );
-          if (prior.result == null || typeof prior.result !== "object") {
-            prior.result = { couponId, syncStatus: "pending" };
-          } else {
-            Object.assign(prior.result as object, { couponId, syncStatus: "pending" });
-          }
-        } else {
-          couponId = uuid(input.couponId);
-        }
-        // Close the transaction before any Stripe call. Holding a transaction (and a
-        // coupon row lock) across provider I/O is what left this request open until
-        // the platform cut it off: the browser then never got a result, while the
-        // locally inserted coupon survived and appeared only after a refresh.
-        await db.query("COMMIT");
-        committed = true;
-
-        let outcome;
-        try {
-          outcome = await syncCouponToStripe(pool, stripe, couponId, actor, operation, {
-            budgetMs: 20000,
-          });
-        } catch (syncError) {
-          // The coupon row is already durable. Record the failure against the
-          // operation, then surface the actionable error (with the saved row).
-          await pool.query(
-            "UPDATE private.billing_admin_operations SET state='failed',error=$2,result=$3,updated_at=now() WHERE id=$1",
-            [
-              operation,
-              syncError instanceof ApiError
-                ? syncError.message
-                : "Stripe coupon synchronization failed.",
-              JSON.stringify({ couponId, syncStatus: "failed" }),
-            ],
-          );
-          throw syncError instanceof ApiError
-            ? syncError
-            : new ApiError(
-                "Stripe coupon synchronization failed. The coupon was saved locally as failed — use Retry sync.",
-                503,
-                { couponId, syncStatus: "failed", retryable: true },
-              );
-        }
-
-        if (outcome.status === "synced" && outcome.row.stripe_promotion_code_id) {
-          const synced = outcome.row;
-          result = {
-            ok: true,
-            couponId: synced.id,
-            coupon: synced.stripe_coupon_id,
-            promotion: synced.stripe_promotion_code_id,
-            code: synced.code,
-            syncStatus: synced.sync_status,
-            couponRow: synced,
-          };
-          // Only a confirmed sync is reported as success, and it is recorded here
-          // because the surrounding transaction was already committed.
-          await pool.query(
-            "UPDATE private.billing_admin_operations SET state='succeeded',result=$2,error=NULL,updated_at=now() WHERE id=$1",
-            [operation, JSON.stringify(result)],
-          );
-          await pool.query(
-            "INSERT INTO private.operation_log(actor_id,action,details) VALUES($1,'admin_billing_'||$2,$3)",
-            [actor, action, JSON.stringify({ operation, reason, couponId, result })],
-          );
-          return result;
-        }
-
-        // Pending is a first-class outcome: the coupon is saved, Stripe is not
-        // confirmed, and the catalog offers Retry sync without a page refresh.
-        const pendingRow = outcome.row;
-        await pool.query(
-          "UPDATE private.billing_admin_operations SET result=$2,updated_at=now() WHERE id=$1 AND state<>'succeeded'",
-          [operation, JSON.stringify({ couponId, syncStatus: "pending" })],
-        );
-        return {
-          ok: false,
-          pending: true,
-          couponId,
-          syncStatus: "pending",
-          couponRow: pendingRow,
-          message: outcome.error
-            ? `Coupon saved locally. ${outcome.error} Retry sync from the coupon catalog.`
-            : "Coupon saved locally. Stripe synchronization is still pending — retry it from the coupon catalog.",
         };
       } else if (action === "promotion-status") {
         // Prefer durable coupon id; fall back to legacy promotion id lookup.

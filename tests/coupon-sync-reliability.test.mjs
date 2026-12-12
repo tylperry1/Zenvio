@@ -100,7 +100,8 @@ function db(rowState) {
         return { rows: [], rowCount: 1 };
       }
       if (s.includes("sync_attempts=sync_attempts+1")) {
-        if (state.leaseHeld) return { rows: [], rowCount: 0 };
+        // The lease clause is present unless a manual retry forces the claim.
+        if (state.leaseHeld && s.includes("interval")) return { rows: [], rowCount: 0 };
         rowState.sync_status = "pending";
         rowState.sync_attempts = (rowState.sync_attempts || 0) + 1;
         rowState.sync_started_at = new Date().toISOString();
@@ -332,6 +333,29 @@ test("a fresh in-flight lease returns pending without a duplicate Stripe call", 
   assert.equal(result.inFlight, true);
   assert.equal(provider.calls.couponCreate, 0);
   assert.equal(provider.calls.promoCreate, 0);
+});
+
+test("a manual retry reclaims a fresh lease without waiting for it to expire", async () => {
+  const rowState = row({
+    sync_status: "pending",
+    sync_started_at: new Date().toISOString(),
+    sync_attempts: 1,
+  });
+  const fake = db(rowState);
+  fake.state.leaseHeld = true;
+  const provider = stripe();
+  const result = await coupons.syncCouponToStripe(
+    fake.client,
+    provider,
+    "coupon-1",
+    "actor-1",
+    "op-force",
+    { force: true },
+  );
+  assert.equal(result.status, "synced");
+  assert.equal(result.inFlight, undefined);
+  assert.equal(provider.calls.couponCreate, 1);
+  assert.equal(rowState.sync_attempts, 2);
 });
 
 test("a stale lease is reclaimed, so an interrupted attempt can be retried", async () => {

@@ -322,7 +322,13 @@ async function claimCouponSync(
   actor: string,
   operationId: string,
   row: BillingCouponRow,
+  force = false,
 ) {
+  // A manual retry (force) ignores the lease so an interrupted attempt can be
+  // reclaimed at once. Stripe idempotency keys still prevent duplicate objects.
+  const lease = force
+    ? ""
+    : `\n          AND (sync_started_at IS NULL OR sync_started_at < now() - interval '${SYNC_LEASE}')`;
   const claimed = (
     await db.query(
       `UPDATE private.billing_coupons
@@ -335,8 +341,7 @@ async function claimCouponSync(
               updated_by=$3
         WHERE id=$1
           AND active IS TRUE
-          AND sync_status IN ('pending','failed')
-          AND (sync_started_at IS NULL OR sync_started_at < now() - interval '${SYNC_LEASE}')
+          AND sync_status IN ('pending','failed')${lease}
         RETURNING *`,
       [couponId, operationId, actor],
     )
@@ -364,6 +369,8 @@ export type CouponSyncOptions = {
   budgetMs?: number;
   /** Poll interval (ms) used only by tests that simulate a provider stall. */
   now?: () => number;
+  /** True for an explicit admin retry: reclaim a lease held by an interrupted attempt. */
+  force?: boolean;
 };
 
 /**
@@ -404,7 +411,7 @@ export async function syncCouponToStripe(
     return { row: initial, status: "synced" };
   }
 
-  const claim = await claimCouponSync(db, couponId, actor, operationId, initial);
+  const claim = await claimCouponSync(db, couponId, actor, operationId, initial, options.force === true);
   if ("terminal" in claim) throw new ApiError("Disabled coupons cannot be synchronized.", 409);
   const row = claim.row;
   if (row.sync_status === "synced" && row.stripe_coupon_id && row.stripe_promotion_code_id) {
@@ -653,6 +660,47 @@ export async function syncCouponToStripe(
       { coupon: finalRow, couponId, syncStatus: "failed", retryable: true },
     );
   }
+}
+
+/**
+ * Record that Stripe could not even be reached (missing key, wrong key mode for
+ * this deployment, billing switched off). The coupon stays saved and pending so
+ * the admin can retry once configuration is fixed.
+ */
+export async function markCouponSyncUnavailable(
+  db: Db,
+  couponId: string,
+  actor: string,
+  operationId: string,
+  reason: string,
+) {
+  const message = sanitizeSyncError(new Error(reason));
+  const row = (
+    await db.query(
+      `UPDATE private.billing_coupons
+          SET sync_status='pending',sync_error=$2,sync_started_at=NULL,
+              updated_at=now(),updated_by=$3
+        WHERE id=$1 AND sync_status<>'synced' RETURNING *`,
+      [couponId, message, actor],
+    )
+  ).rows[0] as BillingCouponRow | undefined;
+  if (row) {
+    await db.query(
+      `INSERT INTO private.billing_coupon_audit(coupon_id,actor_id,action,detail)
+       VALUES($1,$2,'sync_pending',$3)`,
+      [couponId, actor, JSON.stringify({ reason: "stripe_unavailable", message })],
+    );
+  }
+  logSync({
+    phase: "client.unavailable",
+    couponId,
+    operationId,
+    ok: false,
+    ms: 0,
+    status: "pending",
+    reason: message,
+  });
+  return row ?? null;
 }
 
 export async function setPromotionActive(
