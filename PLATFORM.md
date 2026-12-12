@@ -123,6 +123,7 @@ Flagship plan: Professional.
 | Mobile / responsive | 12–13 December reports record fixes for small widths, iOS Safari zoom and fixed surfaces. Signed-in wide-viewport visual acceptance remains open. |
 | Error monitoring | **Not present.** Platform-level alerts only. |
 | Backup / restore drill | **Not recorded.** |
+| Live check (12 December 2026) | `/api/pricing` returns `previewOnly: false`, `enrollment.enabled: true` for Starter, Professional and Team, and `available: false` for every listed add-on. `/api/health` returns `status: ok`. `/api/config` returns `signupOpen: true`. `/pricing` shows the canonical amounts. |
 
 The honest one-line verdict:
 
@@ -679,7 +680,9 @@ Add-ons add a further gate: `ADDON_BILLING_VALIDATED=true`.
 
 ### 13.6 Add-ons (all currently unavailable)
 
-AI credits (100 for $2.99, 500 for $9.99), 10 e-sign envelopes ($9.99), 1 envelope ($1), 1,000 video minutes ($9.99), 10 GB storage ($2.99/month), SMS Starter 300 segments ($14.99/month), extra SMS segments ($0.03), extra Team member ($5/month).
+AI credits (100 for $2.99, 500 for $9.99), 10 e-sign envelopes ($9.99), 1 envelope ($1), 1,000 video minutes ($9.99), 10 GB storage ($2.99/month), extra Team member ($5/month).
+
+The catalog also defines SMS Starter (300 segments, $14.99/month) and extra SMS segments ($0.03). The live `/api/pricing` response and `/pricing` page do not list them, because SMS is not offered while carrier registration is blocked.
 
 Do not advertise an add-on as purchasable while `available` is false.
 
