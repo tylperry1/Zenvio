@@ -190,13 +190,13 @@ Production builds apply pending migrations when `DATABASE_URL` is set. Preview d
 
 ```
 src/app/                  Routes: marketing, auth, booking, app, admin, hq, portal, help, marketplace
-src/app/api/              HTTP handlers (188 route files)
+src/app/api/              HTTP handlers (186 route files)
 src/components/           Client and shared UI (design system, consoles, shells)
 src/lib/                  Server services, domain logic, provider adapters
 src/lib/hq/               HQ registry, policy, runtime, tools, gateway, legal, reports
 src/app/design-system.css Design tokens and ds components
 src/app/theme.css         Brand colors (cobalt, midnight) and seasonal themes
-postgres/migrations/      120 SQL files, applied in filename order
+postgres/migrations/      122 SQL files, applied in filename order
 tests/                    133 test files (unit, integration, browser)
 scripts/                  Migration runner, billing sync, marketing capture, PDF worker
 docs/                     Feature and launch documents
@@ -280,7 +280,7 @@ Every async surface has three states: loading (skeleton), empty (explanation plu
 
 ## 8. Data model
 
-The database has 120 migrations. This is the shape, not every column.
+The database has 122 migrations. This is the shape, not every column.
 
 ### 8.1 Identity and accounts
 
@@ -514,7 +514,7 @@ Each row names the status, the surface, and the gate or gap. This is the section
 
 ## 11. Route map
 
-130 page routes, counted from `page.tsx` files. Grouped by audience. Redirect-only routes are listed in section 11.5.
+129 page routes, counted from `page.tsx` files. Grouped by audience. Redirect-only routes are listed in section 11.5.
 
 ### 11.1 Public
 
@@ -585,7 +585,7 @@ These are `route.ts` handlers, not pages. Do not count them as pages.
 
 ## 12. API surface
 
-188 route files under `src/app/api`. Grouped:
+186 route files under `src/app/api`. Grouped:
 
 | Group | Selected routes |
 |---|---|
