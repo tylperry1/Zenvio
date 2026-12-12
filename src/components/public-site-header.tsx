@@ -10,11 +10,11 @@ import { PublicSiteNav } from "./public-site-nav";
  */
 export async function PublicSiteHeader() {
   const controls = await launchControls();
+  // Zenvio is open: the primary action is always the real registration flow.
+  // If registration is ever paused, the fallback is the demo, never a waitlist.
   const join = publicRegistrationOpen(controls)
     ? { href: "/sign-up", label: "Get started" }
-    : controls.waitlistEnabled
-      ? { href: "/early-access", label: "Join early access" }
-      : { href: "/demo", label: "Explore demo" };
+    : { href: "/demo", label: "Explore demo" };
   return (
     <header className="zv-site-header">
       <div className="zv-site-bar">

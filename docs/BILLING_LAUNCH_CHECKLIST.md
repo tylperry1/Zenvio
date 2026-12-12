@@ -6,7 +6,7 @@ shown in Master Admin → Billing & Pricing.
 ## 1. Configuration
 
 - [ ] `src/lib/pricing-catalog.mjs` is the deployed source of prices.
-- [ ] Approved prices unchanged: Starter $9.99/$95.88, Professional
+- [ ] Approved catalog prices: Starter $9.99/$95.88, Professional
       $19.99/$191.88, Team $34.99/$335.88, extra seat $5.00/$48.00.
 - [ ] Team includes 3 seats; extra seats bill only above 3.
 

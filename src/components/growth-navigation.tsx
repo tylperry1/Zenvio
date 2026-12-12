@@ -1,6 +1,6 @@
 "use client";
-import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+import { SectionTabs } from "./section-tabs";
 
 /** Page-level Growth tabs (sidebar submenu removed). */
 const links = [
@@ -17,32 +17,25 @@ const links = [
 export function GrowthNavigation() {
   const path = usePathname();
   const params = useSearchParams();
+  const active = links.find(([name, href]) => {
+    const [pathname, query] = href.split("?");
+    const tab = new URLSearchParams(query).get("tab");
+    const section = new URLSearchParams(query).get("section");
+    return pathname === "/app/identity"
+      ? path === "/app/identity" || path.startsWith("/app/identity/")
+      : path === pathname &&
+          (pathname === "/app/business-profile"
+            ? (params.get("section") || "overview") === (section || "overview")
+            : pathname !== "/app/marketing" ||
+              (params.get("tab") || "share") === (tab || "share") ||
+              (name === "Campaigns" && !params.get("tab")));
+  });
   return (
-    <nav className="growth-navigation" aria-label="Growth sections">
-      <Link className="growth-brand" href="/app/growth/overview">
-        Zenvio Growth
-      </Link>
-      <div className="growth-navigation-links">
-        {links.map(([name, href]) => {
-          const [pathname, query] = href.split("?");
-          const tab = new URLSearchParams(query).get("tab");
-          const section = new URLSearchParams(query).get("section");
-          const active =
-            pathname === "/app/identity"
-              ? path === "/app/identity" || path.startsWith("/app/identity/")
-              : path === pathname &&
-                (pathname === "/app/business-profile"
-                  ? (params.get("section") || "overview") === (section || "overview")
-                  : pathname !== "/app/marketing" ||
-                    (params.get("tab") || "share") === (tab || "share") ||
-                    (name === "Campaigns" && !params.get("tab")));
-          return (
-            <Link key={name} href={href} aria-current={active ? "page" : undefined}>
-              {name}
-            </Link>
-          );
-        })}
-      </div>
-    </nav>
+    <SectionTabs
+      className="growth-navigation"
+      label="Growth sections"
+      current={active?.[1] ?? links[0][1]}
+      items={links.map(([label, href]) => ({ id: href, label, href }))}
+    />
   );
 }

@@ -40,9 +40,9 @@ export function BrandLogo({
       className={`logo brand-logo ${light ? "logo-light" : ""} ${compact ? "logo-compact" : ""} ${className ?? ""}`.trim()}
       data-brand={branding?.slug ?? "default"}
     >
-      {/* Decorations are a separate transparent sprite sized so its empty
-          centre lands exactly on the unscaled original lockup. The logo itself
-          is never re-rasterised or padded, so it cannot shift or shrink. */}
+      {/* Built-in themes bake their prop into the artwork so it scales with the
+          mark. Only administrator-uploaded custom themes use this separate
+          transparent sprite, which is drawn around the unscaled lockup. */}
       {assets.accent && (
         // eslint-disable-next-line @next/next/no-img-element
         <img

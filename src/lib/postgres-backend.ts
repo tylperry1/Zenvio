@@ -9,6 +9,7 @@ const tables = {
     "bio",
     "headline",
     "company",
+    "phone",
     "accent_color",
     "created_at",
     "availability_rules",

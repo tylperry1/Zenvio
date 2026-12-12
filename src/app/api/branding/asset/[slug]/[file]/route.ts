@@ -12,12 +12,12 @@ import path from "node:path";
 import type { NextRequest } from "next/server";
 import sharp from "sharp";
 import { SAFE_SLUG } from "@/lib/branding/assets";
+import { composeCustomIcon, composeCustomWordmark } from "@/lib/branding/icon";
 import { readThemeAsset, readThemeVersion } from "@/lib/branding/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const COBALT = "#365cff";
 const ICON_FILES = new Set(["icon-192", "icon-512", "icon-maskable-512", "icon-180", "icon-32"]);
 
 function assetPath(...parts: string[]) {
@@ -34,41 +34,6 @@ function send(buffer: Buffer, etag: string, cacheable: boolean) {
       ETag: etag,
     },
   });
-}
-
-async function composeIcon(overlay: Buffer | null, maskable: boolean) {
-  const base = await readFile(assetPath("icon-512.png"));
-  let composed = base;
-  if (overlay) {
-    const paint = await sharp(overlay)
-      .resize(512, 512, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
-      .png()
-      .toBuffer();
-    composed = await sharp(base).composite([{ input: paint }]).png().toBuffer();
-  }
-  if (!maskable) return composed;
-  const inner = await sharp(composed).resize(410, 410, { fit: "contain" }).png().toBuffer();
-  return sharp({ create: { width: 512, height: 512, channels: 4, background: COBALT } })
-    .composite([{ input: inner, left: 51, top: 51 }])
-    .png()
-    .toBuffer();
-}
-
-async function composeWordmark(overlay: Buffer | null, reversed: boolean) {
-  const file = reversed ? "default-wordmark-reversed.png" : "default-wordmark.png";
-  const base = await readFile(assetPath("seasonal", file));
-  if (!overlay) return base;
-  const meta = await sharp(base).metadata();
-  const width = meta.width ?? 960;
-  const height = meta.height ?? 235;
-  const paint = await sharp(overlay)
-    .resize({ width: Math.round(width * 0.34), fit: "inside", withoutEnlargement: false })
-    .png()
-    .toBuffer();
-  const paintMeta = await sharp(paint).metadata();
-  const left = Math.max(0, width - (paintMeta.width ?? 0) - Math.round(width * 0.02));
-  const top = Math.max(0, Math.round((height - (paintMeta.height ?? height)) / 2));
-  return sharp(base).composite([{ input: paint, left, top }]).png().toBuffer();
 }
 
 export async function GET(
@@ -89,7 +54,7 @@ export async function GET(
   try {
     if (file === "wordmark") {
       const overlay = (await readThemeAsset(slug, "wordmark_overlay"))?.data ?? null;
-      return send(await composeWordmark(overlay, reversed), etag, versioned);
+      return send(await composeCustomWordmark(overlay, reversed), etag, versioned);
     }
     if (file === "symbol") {
       const overlay = (await readThemeAsset(slug, "icon_overlay"))?.data ?? null;
@@ -118,7 +83,7 @@ export async function GET(
 
     const overlay = (await readThemeAsset(slug, "icon_overlay"))?.data ?? null;
     const maskable = file === "icon-maskable-512";
-    const composed = await composeIcon(overlay, maskable);
+    const composed = await composeCustomIcon(overlay, maskable);
     const size = file === "icon-192" ? 192 : file === "icon-180" ? 180 : file === "icon-32" ? 32 : 512;
     const resized = size === 512 ? composed : await sharp(composed).resize(size, size).png().toBuffer();
     return send(resized, etag, versioned);

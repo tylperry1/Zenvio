@@ -101,9 +101,11 @@ test("master admin social API and launch UI are wired for platform social links"
   assert.match(route, /platform_social_links_updated/);
   assert.match(launch, /PlatformSocialAdmin/);
   assert.match(migration, /platform_social_links/);
-  // Public social links live in the shared footer; the homepage renders it.
+  // Public social links live in the shared footer; public pages render it.
+  // The landing page uses the four-column footer variant, which has no social
+  // strip, so it only has to render the shared footer at all.
   assert.match(footer, /platformSocialLinks/);
   assert.match(footer, /PlatformSocialLinks/);
-  assert.match(home, /<PublicSiteFooter \/>/);
+  assert.match(home, /<PublicSiteFooter/);
   assert.match(contact, /platformSocialLinks/);
 });

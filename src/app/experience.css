@@ -2940,30 +2940,7 @@ html[data-theme="dark"] .shell .platform-page .inbox-threads .inbox-thread.inbox
   font-size: 12px;
 }
 
-/* Business Profile hub */
-.bp-hub .bp-hub-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0 0 22px;
-  padding: 6px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--surface-inset);
-}
-.bp-hub .bp-hub-nav a {
-  min-height: 36px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-.bp-hub .bp-hub-nav a[aria-current="page"],
-.bp-hub .bp-hub-nav a:hover {
-  background: var(--surface-card);
-  color: var(--text-primary);
-}
+/* Business Profile hub — section navigation is the shared .ds-section-tabs strip. */
 .bp-hub-summary { margin-bottom: 18px; }
 .bp-hub-identity {
   display: grid;

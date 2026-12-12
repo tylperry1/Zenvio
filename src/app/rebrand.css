@@ -172,3 +172,10 @@ body .shell-growth-links .growth-navigation-links a[aria-current=page]{color:whi
 body .shell-growth-links .growth-upcoming{display:grid;gap:7px;padding:9px 10px;color:#8697bc;font-size:11px}.shell-growth-links .growth-upcoming small{font-size:9px;opacity:.7;margin-left:5px}
 body .growth-navigation:not(.shell-growth-links .growth-navigation){border:1px solid var(--border);border-radius:13px;background:var(--surface-card);box-shadow:var(--shadow);margin-bottom:22px;color:var(--text-primary)}
 .zg-workflow-count{font-size:34px;letter-spacing:-.04em}
+
+/* Color inputs everywhere keep a painted native swatch: generic input padding/background
+   rules previously squeezed the swatch to nothing and left a blank white box. */
+body input[type=color] { width: 48px; min-width: 48px; height: 34px; min-height: 0; padding: 2px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-card); cursor: pointer; }
+body input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+body input[type=color]::-webkit-color-swatch { border: 0; border-radius: 5px; }
+body input[type=color]::-moz-color-swatch { border: 0; border-radius: 5px; }

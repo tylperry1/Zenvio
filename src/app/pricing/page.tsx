@@ -18,12 +18,8 @@ export const dynamic = "force-dynamic";
 export default async function PricingPage() {
   const [controls, surface] = await Promise.all([launchControls(), publicPricingSurface()]);
   const signupOpen = publicRegistrationOpen(controls);
-  const joinHref = signupOpen ? "/sign-up" : controls.waitlistEnabled ? "/early-access" : "/demo";
-  const joinLabel = signupOpen
-    ? "Create account"
-    : controls.waitlistEnabled
-      ? "Join early access"
-      : "Explore demo";
+  const joinHref = signupOpen ? "/sign-up" : "/demo";
+  const joinLabel = signupOpen ? "Create account" : "Explore demo";
   const hero = surface.display.hero || "";
   const tagline = surface.display.tagline;
 

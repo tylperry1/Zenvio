@@ -43,10 +43,13 @@ test("entitlements, usage limits and seat allowances match the selected plan", (
 });
 
 test("every customer surface and Master Admin read the one catalog", () => {
-  const pages = ["src/app/pricing/page.tsx", "src/app/page.tsx", "src/app/help/page.tsx"];
+  const pages = ["src/app/pricing/page.tsx", "src/app/help/page.tsx"];
   for (const file of pages) {
     assert.match(read(file), /public-pricing-surface|public-pricing-display/, `${file} must use the pricing surface`);
   }
+  // The landing page renders its own plan cards, which read the same catalog.
+  assert.match(read("src/app/page.tsx"), /PricingPlans/);
+  assert.match(read("src/components/landing/pricing-plans.tsx"), /pricing-catalog\.mjs/);
   const surfaces = [
     "src/components/public-pricing.tsx",
     "src/components/enrollment.tsx",

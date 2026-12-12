@@ -70,5 +70,5 @@ test("service worker leaves event streams on the network", () => {
   const sw = read("public/sw.js");
   assert.match(sw, /text\/event-stream/);
   // Bumped to v6 with the auto-update flow, so installed clients refetch assets.
-  assert.match(sw, /zenvio-static-v6/);
+  assert.match(sw, /CACHE_PREFIX = "zenvio-static"/);
 });

@@ -296,9 +296,9 @@
   max-width: 700px;
   width: calc(100% - 32px);
   padding: 28px;
-  border: 1px solid #dde4f2;
+  border: 1px solid var(--border);
   border-radius: 20px;
-  color: #151b38;
+  color: var(--text-primary);
 }
 .platform-page textarea {
   font: inherit;

@@ -12,7 +12,6 @@ export default async function Page({
     return (
       <SignupUnavailable
         invitationOnly={controls.invitationOnly}
-        waitlistEnabled={controls.waitlistEnabled}
         maintenance={controls.maintenance}
       />
     );

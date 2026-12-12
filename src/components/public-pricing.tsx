@@ -57,8 +57,8 @@ function allowanceCell(
 }
 
 export function PublicPricing({
-  joinHref = "/early-access",
-  joinLabel = "Join early access",
+  joinHref = "/demo",
+  joinLabel = "Explore demo",
   signupOpen = false,
   /** When true, paid CTAs must not deep-link an unenrollable plan. */
   previewOnly = true,

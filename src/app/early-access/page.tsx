@@ -1,9 +1,7 @@
-import {launchControls, publicRegistrationOpen} from "@/lib/launch-controls";
-import Link from "next/link";
-import { Logo } from "@/components/icons";
-import { EarlyAccessForm } from "@/components/early-access-form";
-import "./early-access.css";
-export const metadata={alternates:{canonical:"https://gozenvio.com/early-access"},title:"Zenvio early access",description:"Explore current Zenvio launch offers for scheduling, client management and signing."};
-export const dynamic="force-dynamic";
-export default async function Page(){const controls=await launchControls();if(!controls.waitlistEnabled)return <main><h1>Waitlist reservations are paused</h1><Link href="/sign-in">Member sign in</Link></main>;return <div className="early-page"><nav aria-label="Main navigation"><Link href="/" aria-label="Zenvio home"><Logo/></Link><div><Link href="/demo">Explore the demo</Link>{publicRegistrationOpen(controls)&&<Link href="/sign-up">Create account</Link>}<Link href="/sign-in">Member sign in</Link></div></nav><main><section className="early-story"><span className="early-kicker">INTEREST LIST</span><h1>A better way<br/>to make time.<br/><em>Yours, first.</em></h1><p>Scheduling, client relationships, and signed agreements. One connected workspace, designed around the way you work.</p><p className="early-terms">Reserve with your email. Standard published pricing applies when paid enrollment opens, and no price is charged until you review and approve your subscription at enrollment.</p><Link href="/pricing">Explore packages and allowances →</Link></section><section className="early-form-card"><EarlyAccessForm signupOpen={publicRegistrationOpen(controls)}/></section></main><footer><span>© {new Date().getFullYear()} Zenvio</span><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></footer></div>}
+import { permanentRedirect } from "next/navigation";
 
+// Early access is closed: Zenvio is open and takes subscriptions, so an old
+// interest-list link sends people to the real registration flow.
+export default function Page() {
+  permanentRedirect("/sign-up");
+}

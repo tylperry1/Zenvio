@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import fs from "node:fs";
-import Module from "node:module";
 import path from "node:path";
+import sharp from "sharp";
+import Module from "node:module";
 import ts from "typescript";
 
 /**
@@ -45,6 +47,10 @@ const {
   localClock,
 } = engine;
 const { brandAssets, ORIGINAL_ASSETS } = assetLib;
+const iconLib = loadTs(path.resolve("src/lib/branding/icon.ts"), {
+  "./assets": assetLib,
+  "./store": { readThemeAsset: async () => null },
+});
 
 const TZ = "UTC";
 
@@ -225,18 +231,50 @@ test("theme assets keep the original SVG and version the seasonal PNGs", () => {
   assert.deepEqual(brandAssets(null), ORIGINAL_ASSETS);
   const christmas = BUILTIN_THEMES.find((theme) => theme.slug === "christmas");
   const assets = brandAssets(christmas);
-  assert.equal(assets.wordmark, "/brand/seasonal/christmas-wordmark.png?v=1");
-  assert.equal(assets.symbol, "/brand/seasonal/christmas-symbol.png?v=1");
-  assert.equal(assets.favicon32, "/brand/seasonal/christmas-favicon-32.png?v=1");
-  assert.equal(assets.accent, "/brand/seasonal/christmas-accent.png?v=1");
-  assert.equal(assets.symbolAccent, "/brand/seasonal/christmas-symbol-accent.png?v=1");
+  assert.equal(assets.wordmark, "/brand/seasonal/christmas-wordmark.png?v=1-4");
+  assert.equal(assets.symbol, "/brand/seasonal/christmas-symbol.png?v=1-4");
+  assert.equal(assets.favicon32, "/brand/seasonal/christmas-favicon-32.png?v=1-4");
+  assert.equal(assets.accent, null, "built-in decorations are part of the artwork");
+  assert.equal(assets.symbolAccent, null);
   assert.equal(ORIGINAL_ASSETS.accent, null, "the original logo has no overlay");
+  assert.ok(assets.wordmark.includes("v=1-4"), "asset revision busts stale CDN copies");
   const custom = brandAssets({ ...christmas, slug: "anniversary", kind: "custom" });
-  assert.equal(custom.icon192, "/api/branding/asset/anniversary/icon-192?v=1");
-  assert.equal(custom.wordmarkReversed, "/api/branding/asset/anniversary/wordmark?reversed=1&v=1");
-  assert.equal(custom.accent, "/api/branding/asset/anniversary/accent?v=1");
+  assert.equal(custom.icon192, "/api/branding/asset/anniversary/icon-192?v=1-4");
+  assert.equal(custom.wordmarkReversed, "/api/branding/asset/anniversary/wordmark?reversed=1&v=1-4");
+  assert.equal(custom.accent, "/api/branding/asset/anniversary/accent?v=1-4");
   const unsafe = brandAssets({ ...christmas, slug: "../evil", kind: "custom" });
   assert.deepEqual(unsafe, ORIGINAL_ASSETS, "unsafe slug falls back to the original artwork");
+});
+
+test("web push and wallet passes use the active seasonal icon", async () => {
+  const christmas = BUILTIN_THEMES.find((theme) => theme.slug === "christmas");
+  const digest = (buffer) => createHash("sha256").update(buffer).digest("hex");
+  const themed = await iconLib.themeIconPng(christmas, 87);
+  const original = await iconLib.themeIconPng(null, 87);
+  assert.equal((await sharp(themed).metadata()).width, 87);
+  assert.notEqual(digest(themed), digest(original), "the seasonal prop is in the bytes, not a CSS overlay");
+
+  const push = fs.readFileSync(path.resolve("src/lib/web-push.ts"), "utf8");
+  assert.ok(push.includes("activeTheme"), "push resolves the theme when sending");
+  assert.ok(push.includes("brandAssets(theme).icon192"), "push icon follows the active theme");
+  const wallet = fs.readFileSync(path.resolve("src/app/api/smart-profiles/wallet/[provider]/route.ts"), "utf8");
+  assert.ok(wallet.includes("themeIconPng"), "Apple pass icon is themed");
+  assert.ok(wallet.includes("brandAssets(theme).icon192"), "Google pass logo is themed");
+});
+
+test("custom theme icons composite the uploaded overlay for passes", async () => {
+  const red = await sharp({
+    create: { width: 512, height: 512, channels: 4, background: { r: 255, g: 0, b: 0, alpha: 1 } },
+  })
+    .png()
+    .toBuffer();
+  const custom = loadTs(path.resolve("src/lib/branding/icon.ts"), {
+    "./assets": assetLib,
+    "./store": { readThemeAsset: async () => ({ data: red }) },
+  });
+  const theme = { ...BUILTIN_THEMES.find((item) => item.slug === "christmas"), slug: "anniversary", kind: "custom" };
+  const { data } = await sharp(await custom.themeIconPng(theme, 192)).raw().toBuffer({ resolveWithObject: true });
+  assert.ok(data[0] > 200 && data[1] < 60, "the uploaded overlay is composited into the icon");
 });
 
 test("every built-in theme has complete artwork on disk", () => {
@@ -261,10 +299,13 @@ test("manifest stays dynamic, themed and fallback-safe", () => {
   assert.ok(manifest.includes("resolveBranding"));
   assert.ok(manifest.includes("brandAssets"));
   assert.ok(manifest.includes("original.icon512"), "original icon kept as a fallback");
+  assert.ok(manifest.includes("ASSET_REVISION"), "icon URLs bump with the artwork revision");
   const layout = fs.readFileSync(path.resolve("src/app/layout.tsx"), "utf8");
-  assert.ok(layout.includes("generateMetadata"), "favicons resolve on the server");
   assert.ok(layout.includes("BrandingProvider"));
-  assert.ok(/zenvio-static-v\d+/.test(fs.readFileSync(path.resolve("public/sw.js"), "utf8")));
+  // The head links are permanent URLs served by themed routes, so prerendered
+  // pages are not stuck with build-time artwork.
+  assert.ok(layout.includes('url: "/brand/apple-touch-icon.png"'));
+  assert.ok(fs.readFileSync(path.resolve("public/sw.js"), "utf8").includes('CACHE_PREFIX = "zenvio-static"'));
 });
 
 test("the logo everywhere reads the branding provider", () => {
@@ -273,7 +314,11 @@ test("the logo everywhere reads the branding provider", () => {
   assert.ok(!icons.includes("/brand/zenvio-primary.svg"), "no hardcoded wordmark left in Logo");
   const provider = fs.readFileSync(path.resolve("src/components/branding-provider.tsx"), "utf8");
   assert.ok(provider.includes("BrandingContext"));
-  assert.ok(provider.includes("brand-accent"), "decorations render as a non-scaling overlay");
+  assert.ok(provider.includes("brand-accent"), "custom themes keep the uploaded overlay");
+  const generator = fs.readFileSync(path.resolve("scripts/seasonal-icons.mjs"), "utf8");
+  assert.ok(generator.includes("const PROP = {"), "built-in props are anchored to the mark");
+  assert.ok(!generator.includes("dead zone"), "decorations are no longer confined to the margins");
+  assert.ok(generator.includes("SYMBOL_SIZE, SYMBOL_SIZE"), "seasonal symbols stay full-bleed");
   const css = fs.readFileSync(path.resolve("src/app/branding.css"), "utf8");
   assert.ok(css.includes("width: 120%"), "overlay canvas maps onto the unscaled lockup");
   assert.ok(css.includes("logo-compact"), "compact symbol has its own overlay scale");
@@ -294,4 +339,94 @@ test("admin route enforces admin session, same-origin and safe uploads", () => {
   assert.ok(!source.includes("image/svg"), "SVG uploads are not accepted");
   const nav = fs.readFileSync(path.resolve("src/lib/admin-console-nav.ts"), "utf8");
   assert.ok(nav.includes("/admin/branding/seasonal"));
+});
+
+test("the tab icon and share card follow the active theme", async () => {
+  const theme = at("2026-12-10T12:00:00Z").theme;
+  assert.equal(theme.slug, "christmas");
+
+  const baseCard = fs.readFileSync(path.resolve("public/brand/og-share-base.png"));
+  const defaultCard = await iconLib.ogSharePng(null);
+  assert.ok(defaultCard.equals(baseCard), "the default card is the original file");
+
+  const themedCard = await iconLib.ogSharePng(theme);
+  const meta = await sharp(themedCard).metadata();
+  assert.equal(meta.width, 1200);
+  assert.equal(meta.height, 630);
+  assert.ok(!themedCard.equals(baseCard), "the seasonal card swaps the lockup");
+  assert.ok(!fs.existsSync(path.resolve("public/brand/og-share.png")), "no static card shadows the route");
+
+  const wordmark = await iconLib.themeWordmarkPng(theme);
+  const wm = await sharp(wordmark).metadata();
+  assert.ok(wm.width > 0 && wm.height > 0);
+
+  const tab = fs.readFileSync(path.resolve("src/app/api/branding/tab-icon/route.ts"), "utf8");
+  assert.ok(tab.includes("activeTheme"), "the tab icon resolves the theme per request");
+  assert.ok(tab.includes("themeIconPng"), "the tab icon reuses the shared renderer");
+  assert.ok(tab.includes("DEFAULT_TAB_ICON"), "the original vector is the fallback");
+  assert.ok(!fs.existsSync(path.resolve("src/app/icon.svg")), "no static metadata icon is left");
+  const nextConfig = fs.readFileSync(path.resolve("next.config.ts"), "utf8");
+  assert.ok(
+    nextConfig.includes('source: "/icon.svg", destination: "/api/branding/tab-icon"'),
+    "the public /icon.svg URL is preserved",
+  );
+
+  const og = fs.readFileSync(path.resolve("src/app/brand/og-share.png/route.ts"), "utf8");
+  assert.ok(og.includes("activeTheme"));
+  assert.ok(og.includes("ogSharePng"));
+
+  // The theme version travels in the metadata URL so stale tab-icon and
+  // social-preview caches refetch when the theme (or its artwork) changes.
+  const version = assetLib.themedVersion(theme.version);
+  assert.equal(version, `v=${theme.version}-${assetLib.ASSET_REVISION}`);
+  assert.equal(brandAssets(theme).favicon32.split("?")[1], version, "one version token for every themed surface");
+  const layout = fs.readFileSync(path.resolve("src/app/layout.tsx"), "utf8");
+  assert.ok(layout.includes("themedVersion(branding.version)"), "metadata reads the active theme version");
+  assert.ok(layout.includes("const tabIcon = `/icon.svg?${version}`"), "the tab icon URL is versioned");
+  assert.ok(layout.includes("const shareImage = `/brand/og-share.png?${version}`"), "the share card URL is versioned");
+  assert.ok(/twitter:\s*\{\s*\.\.\.BASE_METADATA\.twitter,\s*images:\s*\[shareImage\]/.test(layout), "Twitter uses the versioned card");
+});
+
+test("every built-in theme keeps the share-card lockup aligned and unclipped", async () => {
+  const rows = [{ slug: "default", theme: null }, ...BUILTIN_THEMES.map((theme) => ({ slug: theme.slug, theme }))];
+  const boxes = [];
+  for (const { slug, theme } of rows) {
+    const card = await iconLib.ogSharePng(theme);
+    const { data, info } = await sharp(card).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    let minX = 1e9, minY = 1e9, maxX = -1, maxY = -1;
+    for (let y = 60; y < 230; y++) {
+      for (let x = 145; x < 520; x++) {
+        const i = (y * info.width + x) * 4;
+        if (data[i] > 240 && data[i + 1] > 240 && data[i + 2] > 240) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    boxes.push({ slug, minX, maxX, maxY });
+  }
+  const base = boxes[0];
+  // The lettering must not shrink when a prop makes the lockup taller: a
+  // height-based scale used to pull New Year and Summer in by 20-25px.
+  for (const box of boxes.slice(1)) {
+    assert.ok(Math.abs(box.minX - base.minX) <= 1, `${box.slug} text starts at the same x`);
+    assert.ok(Math.abs(box.maxX - base.maxX) <= 1, `${box.slug} text ends at the same x`);
+    assert.ok(Math.abs(box.maxY - base.maxY) <= 3, `${box.slug} text sits on the same baseline`);
+  }
+  // A prop must not be cut off by the generated wordmark canvas.
+  for (const theme of BUILTIN_THEMES) {
+    const png = await iconLib.themeWordmarkPng(theme);
+    const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const alphaAt = (x, y) => data[(y * info.width + x) * 4 + 3];
+    for (let x = 0; x < info.width; x++) {
+      assert.ok(alphaAt(x, 0) <= 8, `${theme.slug} prop clipped at the top`);
+      assert.ok(alphaAt(x, info.height - 1) <= 8, `${theme.slug} prop clipped at the bottom`);
+    }
+    for (let y = 0; y < info.height; y++) {
+      assert.ok(alphaAt(0, y) <= 8, `${theme.slug} prop clipped at the left`);
+      assert.ok(alphaAt(info.width - 1, y) <= 8, `${theme.slug} prop clipped at the right`);
+    }
+  }
 });

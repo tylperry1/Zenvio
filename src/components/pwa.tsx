@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Icon } from "./icons";
-
+import { useBranding } from "./branding-provider";
 
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
 const DISMISS_KEY = "zenvio.install.dismissed";
@@ -29,16 +29,35 @@ export function ServiceWorkerRegister() {
     // A new worker calls skipWaiting() and claims open tabs; reload once so the
     // running page and the worker always come from the same deploy.
     const onControllerChange = () => {
+      void announceTheme(navigator.serviceWorker.controller);
       if (!hadController || reloading) return;
       reloading = true;
       window.location.reload();
     };
     navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
 
+    // The worker names its cache after the active seasonal theme, and only the
+    // manifest knows which theme this deployment resolves right now. Cache name,
+    // installed icons, push artwork and the previous season's cache all follow
+    // this version, so a theme switch needs no manual bump.
+    const announceTheme = async (worker: ServiceWorker | null | undefined) => {
+      if (disposed || !worker) return;
+      const manifest = await fetch("/manifest.webmanifest", { cache: "no-store" })
+        .then((response) => (response.ok ? response.json() : null))
+        .catch(() => null);
+      const icons: { src?: string; sizes?: string }[] = manifest?.icons ?? [];
+      const icon = icons.find((entry) => entry.sizes === "192x192")?.src;
+      const version = icon?.split("?v=")[1];
+      if (disposed || !version) return;
+      worker.postMessage({ type: "zenvio-theme", version: decodeURIComponent(version), icon });
+    };
+
     navigator.serviceWorker
       .register("/sw.js", { scope: "/", updateViaCache: "none" })
       .then((reg) => {
         registration = reg;
+        void announceTheme(reg.active);
+        reg.installing?.addEventListener("statechange", () => void announceTheme(reg.active));
         return reg.update();
       })
       .catch(() => {
@@ -87,6 +106,8 @@ export function ServiceWorkerRegister() {
       if (disposed || document.visibilityState === "hidden") return;
       checkWorker();
       void checkBuild();
+      // A theme can change while a tab stays open; re-report it on resume.
+      void announceTheme(navigator.serviceWorker.controller ?? registration?.active);
     }
 
     document.addEventListener("visibilitychange", onResume);
@@ -123,6 +144,8 @@ function dismissed() {
 
 /** Small, dismissible install card for phones and tablets inside the workspace. */
 export function InstallPrompt() {
+  const branding = useBranding();
+  const installIcon = branding.assets?.icon192 ?? "/brand/icon-192.png";
   const [event, setEvent] = useState<InstallEvent | null>(null);
   const [ios, setIos] = useState(false);
   const [open, setOpen] = useState(false);
@@ -155,7 +178,7 @@ export function InstallPrompt() {
   if (!open) return null;
   return (
     <aside className="pwa-install" role="dialog" aria-label="Install Zenvio">
-      <img src="/brand/icon-192.png" alt="" width={40} height={40} />
+      <img src={installIcon} alt="" width={40} height={40} />
       <div>
         <b>Add Zenvio to your home screen</b>
         {ios ? (

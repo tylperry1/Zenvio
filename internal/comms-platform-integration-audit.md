@@ -3,6 +3,8 @@
 **Date:** 2026-11-16 (America/New_York)  
 **Rule:** Presence of adapters ≠ operational acceptance. No live charges, unsolicited email, or production data mutation performed.
 
+> **Historical snapshot (2026-11-16).** Pricing and allowance findings below describe the retired v3 catalog. Current terms are in [PRICING_AND_BILLING.md](../docs/PRICING_AND_BILLING.md): Starter $9.99/$95.88, Professional $19.99/$191.88, Team $34.99/$335.88 with 3 included seats, extra seat $5.00/$48.00; envelope pools Free 0, Starter 5, Professional 20, Team 50 pooled.
+
 ## Status key
 
 | Label | Meaning |
@@ -56,7 +58,7 @@ Source: `src/lib/launch-controls.ts` + `private.platform_settings.launch_control
 
 | Topic | Finding | Status |
 | --- | --- | --- |
-| Live public catalog | v3 Individual $29.99 / Teams $49.99 | PASS |
+| Live public catalog at audit time | v3 Individual $29.99 / Teams $49.99; superseded by the canonical v4 catalog | Historical |
 | v4 preview CTAs | Were able to deep-link unenrollable ids | **Fixed** this pass (`previewOnly`) |
 | Usage metering v4 | Was unenforced for `2026-11-v4` | **Fixed** this pass |
 | Checkout pause UX | Stripe key could look “connected” with no pause banner | **Fixed** this pass |
