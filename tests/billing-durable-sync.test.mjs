@@ -600,6 +600,9 @@ test("every mutation branch uses the one Stripe-unavailable helper", () => {
   assert.match(source, /async function stripeForMutation/);
   assert.match(source, /syncStatus: "pending"/);
 
+  // Dead guards from the commit-first change stay removed.
+  assert.doesNotMatch(source, /entitlements:/, "no transaction lock after the commit");
+
   // The read-only reconciliation also ends its transaction before Stripe.
   const start = source.indexOf('action === "stripe-reconcile"');
   const segment = source.slice(start, source.indexOf("const { reconcileStripeCatalog }", start));

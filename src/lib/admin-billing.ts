@@ -821,9 +821,9 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
             (dispatch.request as { targetSeats?: number } | null)?.targetSeats,
           );
           if (Number.isInteger(targetSeats) && targetSeats > 0) {
-            await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
-              "entitlements:" + user,
-            ]);
+            // The transaction already ended, so an advisory xact lock here would
+            // be released at the end of its own statement. The capacity triggers
+            // and the fresh seat count keep this check honest.
             const occupied =
               (
                 await db.query(
@@ -880,9 +880,8 @@ export async function adminBilling(actor: string, input: Record<string, unknown>
               "The preview expired or changed. Preview and confirm the current amount again.",
               409,
             );
-          await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
-            "entitlements:" + user,
-          ]);
+          // Same as the recovery path: no transaction is open here, so an
+          // advisory xact lock would protect nothing.
           const occupied =
             (
               await db.query(
