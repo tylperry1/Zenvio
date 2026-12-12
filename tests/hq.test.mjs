@@ -460,6 +460,87 @@ test("every HQ navigation destination exists and is reachable", () => {
     assert.match(app, new RegExp(`view === "${view}"`), view);
 });
 
+/* ------------------------------------------------- on-demand conversations */
+
+test("every director has suggested requests and a role-specific remit", () => {
+  for (const director of registry.directors) {
+    assert.ok((director.suggestions || []).length >= 3, director.department);
+    for (const suggestion of director.suggestions)
+      assert.ok(suggestion.trim().length > 12, suggestion);
+    assert.equal(
+      registry.suggestionsFor(director.department).length,
+      director.suggestions.length,
+    );
+  }
+  const all = registry.directors.flatMap((director) => director.suggestions);
+  assert.equal(new Set(all).size, all.length, "suggestions are not shared across directors");
+  assert.match(
+    registry.suggestionsFor("finance").join(" "),
+    /revenue|expense|budget|subscription/i,
+  );
+  assert.match(registry.suggestionsFor("technology").join(" "), /bug|release|platform/i);
+});
+
+test("a CEO request becomes one durable, idempotent conversation request", () => {
+  const sql = read("postgres/migrations/118_hq_conversation_requests.sql");
+  assert.match(sql, /alter table hq\.tasks add column if not exists request_id/);
+  assert.match(sql, /alter table hq\.messages add column if not exists request_id/);
+  assert.match(sql, /create unique index if not exists tasks_request_id_unique/);
+  assert.match(sql, /create unique index if not exists messages_request_id_unique/);
+
+  const conversation = read("src/lib/hq/conversation.ts");
+  // A reply is only reported as completed when a real agent message exists.
+  assert.match(conversation, /from_role = 'agent'/);
+  assert.match(conversation, /latestReply/);
+  assert.match(conversation, /statusMap/);
+  // Restricted requests never execute: they wait for the owner.
+  assert.match(conversation, /detectRestrictedAction\(body\)/);
+  assert.match(conversation, /requiresApproval: Boolean\(restricted\)/);
+  assert.match(conversation, /if \(!created\.requiresApproval\) await runTaskNow/);
+  // The call is recorded and the duplicate path returns the stored result.
+  assert.match(conversation, /hq\.conversation\.request/);
+  assert.match(conversation, /duplicate: true/);
+  assert.match(conversation, /on conflict \(thread_key, request_id\) do nothing/);
+  // A company-wide request is answered from recorded data only.
+  assert.match(conversation, /export async function companyBriefing/);
+  assert.match(conversation, /This summary is read from recorded HQ data/);
+
+  const runtime = read("src/lib/hq/runtime.ts");
+  assert.match(runtime, /export async function runTaskNow/);
+  assert.match(runtime, /e\.task_id = \$2/);
+  assert.match(runtime, /emergency_stop\)[\s\S]{0,80}runTaskNow|runTaskNow[\s\S]{0,400}emergency_stop/);
+
+  const api = read("src/app/api/hq/route.ts");
+  assert.match(api, /case "ask-director"/);
+  assert.match(api, /askDirector\(\{ department: slug, body: text, actor, requestId \}\)/);
+  assert.match(api, /isCompanyRequest\(text\)/);
+  assert.match(api, /awaitResult === true \? await runTaskNow/);
+});
+
+test("the director panel sends, waits and shows the persisted thread", () => {
+  const view = read("src/components/hq/department-workspace.tsx");
+  assert.match(view, /id="direct-line"/);
+  assert.match(view, /action: "ask-director"/);
+  assert.match(view, /requestId/);
+  assert.match(view, /suggestionsFor\(agent\.department\)/);
+  assert.match(view, /is working on your request/);
+  assert.match(view, /Reply pending/);
+  assert.match(view, /messages\.map/);
+  assert.match(view, /HqMarkdown source=\{message\.body\}/);
+  assert.match(view, /Current work/);
+  assert.match(view, /Recently completed/);
+  assert.match(view, /schedulePoll/);
+
+  const office = read("src/components/hq/office-view.tsx");
+  assert.match(office, /#direct-line/);
+
+  const command = read("src/components/hq/command-center.tsx");
+  assert.match(command, /awaitResult: true/);
+  assert.match(command, /conversationSummary/);
+  assert.match(command, /hq-outcome-report/);
+  assert.match(command, /waiting for free AI capacity/);
+});
+
 /* --------------------------------------------------------- Groq model policy */
 
 test("Groq defaults to a current model and refuses retired identifiers", () => {

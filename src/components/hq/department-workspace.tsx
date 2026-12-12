@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { priorityMeta, statusMeta } from "@/lib/hq/registry";
+import { priorityMeta, statusMeta, suggestionsFor } from "@/lib/hq/registry";
 import { hqPost } from "./client";
 import type { DepartmentPayload } from "./types";
 import { HqMarkdown } from "./markdown";
@@ -34,8 +34,40 @@ export function DepartmentWorkspace({
   const [traceId, setTraceId] = useState<string | null>(null);
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
+  const [pending, setPending] = useState<string | null>(null);
   const threadKey = `director:${agent.department}`;
   const responded = useRef<string | null>(null);
+  const poll = useRef<number | null>(null);
+  const suggestions = suggestionsFor(agent.department);
+  const openWork = tasks.filter((task) =>
+    ["queued", "assigned", "running", "reviewing", "awaiting_approval"].includes(
+      task.status,
+    ),
+  );
+  const recentWork = tasks.filter((task) => task.status === "completed").slice(0, 3);
+
+  useEffect(
+    () => () => {
+      if (poll.current) window.clearTimeout(poll.current);
+    },
+    [],
+  );
+
+  // A fresh director reply ends the waiting state without another click.
+  useEffect(() => {
+    const last = messages[messages.length - 1];
+    if (last?.fromRole === "agent" && pending) setPending(null);
+  }, [messages, pending]);
+
+  // A queued reply is fetched without the owner doing anything, and it survives
+  // a refresh because it is stored with the task.
+  function schedulePoll(attempt = 0) {
+    if (attempt >= 8) return;
+    poll.current = window.setTimeout(() => {
+      void reload();
+      schedulePoll(attempt + 1);
+    }, 5000);
+  }
 
   useEffect(() => {
     if (responded.current === threadKey) return;
@@ -43,14 +75,32 @@ export function DepartmentWorkspace({
     void hqPost({ action: "mark-read", threadKey }).catch(() => null);
   }, [threadKey]);
 
-  async function send() {
-    if (!body.trim() || sending) return;
+  async function send(text = body) {
+    const message = text.trim();
+    if (!message || sending) return;
     setSending(true);
+    setPending(null);
     action.setError(null);
+    action.setNotice(null);
+    const requestId = `req-${Date.now().toString(36)}-${Math.random()
+      .toString(36)
+      .slice(2, 10)}`;
     try {
-      await hqPost({ action: "message", department: agent.department, body });
+      const response = await hqPost<{
+        result: { status: string; note: string | null; reply: { body: string } | null };
+      }>({
+        action: "ask-director",
+        department: agent.department,
+        body: message,
+        requestId,
+      });
       setBody("");
+      const result = response.result;
+      setPending(
+        result.status === "completed" ? null : result.note || "Waiting for the reply.",
+      );
       await reload();
+      if (result.status !== "completed") schedulePoll(0);
     } catch (cause) {
       action.setError(
         cause instanceof Error ? cause.message : "The message could not be sent.",
@@ -306,10 +356,10 @@ export function DepartmentWorkspace({
         <div className="hq-workspace-side">
           <HqPanel
             title="Direct line"
-            description="CEO messages become a queued reply task. Nothing is simulated."
+            description={`Message ${agent.name} directly. The reply is produced by this director with your company context, and it is saved in the thread.`}
             className="hq-chat-panel"
           >
-            <div className="hq-chat" aria-live="polite">
+            <div className="hq-chat" id="direct-line" aria-live="polite">
               {messages.length ? (
                 messages.map((message) => (
                   <div
@@ -326,7 +376,13 @@ export function DepartmentWorkspace({
                       </b>
                       <HqTime value={message.createdAt} />
                     </header>
-                    <p className="hq-preline">{message.body}</p>
+                    {message.fromRole === "agent" ? (
+                      <div className="hq-message-body">
+                        <HqMarkdown source={message.body} />
+                      </div>
+                    ) : (
+                      <p className="hq-preline">{message.body}</p>
+                    )}
                   </div>
                 ))
               ) : (
@@ -335,6 +391,27 @@ export function DepartmentWorkspace({
                 </HqEmpty>
               )}
             </div>
+            <div className="hq-chip-row" aria-label="Suggested requests">
+              {suggestions.map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  className="hq-chip"
+                  disabled={sending}
+                  onClick={() => setBody(suggestion)}
+                >
+                  {suggestion}
+                </button>
+              ))}
+            </div>
+            {(sending || pending) && (
+              <p className="hq-mini-warning" role="status">
+                <span className="hq-spinner" aria-hidden="true" />{" "}
+                {sending
+                  ? `${agent.name.split(" ")[0]} is working on your request…`
+                  : `Reply pending · ${pending}`}
+              </p>
+            )}
             <form
               className="hq-composer"
               onSubmit={(event) => {
@@ -364,6 +441,43 @@ export function DepartmentWorkspace({
                 Replies are queued: {agent.statusReason || "the director is not running."}
               </p>
             )}
+            <div className="hq-chat-assignments">
+              <b>Current work</b>
+              {openWork.length ? (
+                <ul className="hq-list">
+                  {openWork.slice(0, 3).map((task) => (
+                    <li key={task.id} className="hq-list-row">
+                      <div>
+                        <p>{task.title}</p>
+                        <p className="hq-list-meta">{task.statusLabel}</p>
+                      </div>
+                      <button
+                        type="button"
+                        className="hq-button sm ghost"
+                        onClick={() => setTraceId(task.id)}
+                      >
+                        Trace
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="hq-muted">No open task. Ask a question or assign work.</p>
+              )}
+              {recentWork.length > 0 && (
+                <>
+                  <b>Recently completed</b>
+                  <ul className="hq-list">
+                    {recentWork.map((task) => (
+                      <li key={task.id} className="hq-list-row">
+                        <p>{task.title}</p>
+                        <span className="hq-list-meta">{task.statusLabel}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
           </HqPanel>
 
           <HqPanel

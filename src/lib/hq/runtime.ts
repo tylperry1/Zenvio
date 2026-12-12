@@ -131,6 +131,8 @@ export type TaskInput = {
   restrictedAction?: string | null;
   handoffDepth?: number;
   createdBy?: string;
+  /** Client request identifier. The unique index makes retries idempotent. */
+  requestId?: string | null;
 };
 
 export type CreatedTask = {
@@ -154,8 +156,8 @@ export async function createTask(input: TaskInput): Promise<CreatedTask> {
       `insert into hq.tasks(
          project_id, objective_id, department_slug, agent_id, parent_task_id,
          title, description, kind, execution_mode, tool_key, status, priority,
-         requires_approval, restricted_action, handoff_depth, created_by)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+         requires_approval, restricted_action, handoff_depth, created_by, request_id)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
        returning id`,
       [
         input.projectId || null,
@@ -174,6 +176,7 @@ export async function createTask(input: TaskInput): Promise<CreatedTask> {
         input.restrictedAction || null,
         Math.min(2, input.handoffDepth || 0),
         input.createdBy || "ceo",
+        input.requestId || null,
       ],
     );
     const taskId = inserted.rows[0].id;
@@ -885,6 +888,77 @@ async function claim(workerId: string): Promise<ClaimedExecution | null> {
     [workerId],
   );
   return rows[0] || null;
+}
+
+/** Claim the next execution for one specific task, not the whole queue. */
+async function claimTaskExecution(
+  workerId: string,
+  taskId: string,
+): Promise<ClaimedExecution | null> {
+  const { rows } = await getPool().query<ClaimedExecution>(
+    `with candidate as (
+       select e.id
+         from hq.executions e
+         join hq.tasks t on t.id=e.task_id
+         join hq.agents a on a.id=e.agent_id
+         join hq.departments d on d.slug=a.department_slug
+        where e.status='queued' and e.available_at <= now()
+          and e.task_id = $2
+          and t.status in ('queued','assigned')
+          and a.paused = false and d.paused = false
+        order by e.available_at asc
+        for update of e skip locked
+        limit 1
+     )
+     update hq.executions e
+        set status='running', lease_until=now() + interval '${LEASE_MINUTES} minutes',
+            attempts=e.attempts+1, started_at=coalesce(e.started_at, now()), worker_id=$1
+       from candidate c
+      where e.id=c.id
+       returning e.id, e.task_id, e.agent_id, e.attempts`,
+    [workerId, taskId],
+  );
+  return rows[0] || null;
+}
+
+/**
+ * Run one queued task immediately for an interactive request. It uses the same
+ * claim and lease as the background worker, so a reply is never produced twice
+ * and a paused workforce still refuses the work.
+ */
+export async function runTaskNow(
+  taskId: string,
+): Promise<{ claimed: boolean; outcome: string | null; reason: string | null }> {
+  const settings = await readSettings();
+  if (settings.emergency_stop)
+    return { claimed: false, outcome: null, reason: "emergency_stop" };
+  if (settings.workforce_status !== "active")
+    return { claimed: false, outcome: null, reason: "workforce_paused" };
+
+  const claimed = await claimTaskExecution(`inline-${randomUUID().slice(0, 8)}`, taskId);
+  if (!claimed) return { claimed: false, outcome: null, reason: "not_claimable" };
+  try {
+    const outcome = await executeExecution(claimed.id);
+    return { claimed: true, outcome, reason: null };
+  } catch (error) {
+    const text = error instanceof Error ? error.message : "Unknown execution failure";
+    await getPool().query(
+      `update hq.executions set status='failed', finished_at=now(), lease_until=null, error=$2
+        where id=$1 and status='running'`,
+      [claimed.id, text.slice(0, 2000)],
+    );
+    await getPool().query(
+      `update hq.tasks set status='failed', error=$2, updated_at=now()
+        where id=$1 and status not in ('completed','cancelled')`,
+      [claimed.task_id, text.slice(0, 2000)],
+    );
+    await getPool().query(
+      `update hq.agents set status='blocked', status_reason=$2, current_task_id=null
+        where id=$1`,
+      [claimed.agent_id, `Execution error: ${text}`.slice(0, 400)],
+    );
+    return { claimed: true, outcome: "failed", reason: text };
+  }
 }
 
 type ExecutionContext = {

@@ -21,11 +21,20 @@ import { HqMarkdown } from "./markdown";
 import { Icon } from "../icons";
 
 type CommandOutcome = {
-  department: string;
-  kind: "assignment" | "conversation";
+  department?: string;
+  kind: "assignment" | "conversation" | "briefing";
   requiresApproval?: boolean;
   threadKey?: string;
+  taskId?: string;
+  text?: string;
+  messageId?: string;
 };
+
+type CommandExecution = {
+  claimed: boolean;
+  outcome: string | null;
+  reason: string | null;
+} | null;
 
 const examples = [
   "Marketing, develop a campaign to acquire 25 new customers.",
@@ -47,7 +56,45 @@ export function CommandCenter({
   const action = useAction();
   const [text, setText] = useState("");
   const [outcome, setOutcome] = useState<CommandOutcome | null>(null);
+  const [execution, setExecution] = useState<CommandExecution>(null);
   const [sending, setSending] = useState(false);
+
+  const departmentLabel = (outcome: CommandOutcome) =>
+    outcome.department
+      ? departmentMeta(outcome.department as never).name
+      : "The director";
+
+  function conversationSummary(
+    outcome: CommandOutcome,
+    execution: CommandExecution,
+  ) {
+    const name = departmentLabel(outcome);
+    if (execution?.outcome === "completed")
+      return `${name} replied. The answer is saved in the direct conversation.`;
+    if (execution?.outcome === "waiting")
+      return `${name} is waiting for free AI capacity. The reply is saved and appears in the thread when it completes.`;
+    if (execution?.outcome === "blocked")
+      return `${name} is blocked: ${execution.reason || "an obstacle needs your decision"}.`;
+    if (execution?.outcome === "failed")
+      return `${name} could not reply: ${execution.reason || "the request failed"}.`;
+    return `${name} received the message. A reply is queued.`;
+  }
+
+  function assignmentSummary(
+    outcome: CommandOutcome,
+    execution: CommandExecution,
+  ) {
+    const name = departmentLabel(outcome);
+    if (outcome.requiresApproval)
+      return `${name} recorded the assignment. It carries a restricted intent, so it is waiting in Approvals.`;
+    if (execution?.outcome === "completed")
+      return `${name} completed the assignment. The deliverable is in the department workspace.`;
+    if (execution?.outcome === "waiting")
+      return `${name} is waiting for free AI capacity. The work stays queued.`;
+    if (execution?.outcome === "failed" || execution?.outcome === "blocked")
+      return `${name} could not complete it: ${execution?.reason || execution?.outcome}.`;
+    return `${name} received the assignment. Execution is queued.`;
+  }
 
   const running = (counts.tasks.running || 0) + (counts.tasks.assigned || 0);
   const queued = counts.tasks.queued || 0;
@@ -66,13 +113,15 @@ export function CommandCenter({
     if (!command.trim() || sending) return;
     setSending(true);
     setOutcome(null);
+    setExecution(null);
     action.setError(null);
     try {
-      const response = await hqPost<{ result: CommandOutcome }>({
-        action: "command",
-        text: command,
-      });
+      const response = await hqPost<{
+        result: CommandOutcome;
+        execution?: CommandExecution;
+      }>({ action: "command", text: command, awaitResult: true });
       setOutcome(response.result);
+      setExecution(response.execution ?? null);
       setText("");
       await reload();
     } catch (cause) {
@@ -187,24 +236,29 @@ export function CommandCenter({
           <div className="hq-outcome" role="status">
             <Icon name="check" size={16} />
             <span>
-              {outcome.kind === "conversation"
-                ? `Message delivered to ${departmentMeta(outcome.department as never).name}. A reply is queued with the director's next execution.`
-                : outcome.requiresApproval
-                  ? `${departmentMeta(outcome.department as never).name} recorded the assignment. It carries a restricted intent, so it is waiting in Approvals.`
-                  : `${departmentMeta(outcome.department as never).name} received the assignment. Execution is queued.`}
+              {outcome.kind === "briefing"
+                ? "Company status compiled from recorded HQ data."
+                : outcome.kind === "conversation"
+                  ? conversationSummary(outcome, execution)
+                  : assignmentSummary(outcome, execution)}
             </span>
-            <Link
-              href={
-                outcome.kind === "conversation"
-                  ? "/hq/communications"
-                  : outcome.requiresApproval
+            {outcome.kind !== "briefing" && (
+              <Link
+                href={
+                  outcome.requiresApproval
                     ? "/hq/approvals"
-                    : `/hq/departments/${outcome.department}`
-              }
-              className="hq-link"
-            >
-              View
-            </Link>
+                    : `/hq/departments/${outcome.department}#direct-line`
+                }
+                className="hq-link"
+              >
+                Open
+              </Link>
+            )}
+          </div>
+        )}
+        {outcome?.kind === "briefing" && outcome.text && (
+          <div className="hq-outcome-report">
+            <HqMarkdown source={outcome.text} />
           </div>
         )}
       </section>

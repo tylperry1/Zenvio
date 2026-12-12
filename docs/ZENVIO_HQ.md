@@ -151,6 +151,36 @@ The financial policy is absolute and enforced in code, not configuration:
 Free tiers are not unlimited. Gemini and Groq limits change and can be withdrawn;
 HQ makes no availability promise and will pause rather than spend.
 
+## Direct conversations
+
+Every director is reachable on demand from their workspace at
+`/hq/departments/<department>#direct-line`, and the office floor links each room
+to that conversation.
+
+Sending a message (`POST /api/hq` with `action: "ask-director"`):
+
+1. The message is stored in the director's thread with a request id.
+2. A question task is created for that director only.
+3. `runTaskNow` claims that task's execution with the same lease the background
+   worker uses, then runs it through the gateway.
+4. The reply is read back from `hq.messages`, so closing the browser never loses
+   it. A queued reply appears in the thread when capacity returns.
+5. The request and the result are written to the activity history.
+
+The same request id returns the stored outcome, so a retried send cannot create
+duplicate tasks or duplicate replies. A restricted request (spending, external
+messages, deployment and so on) never executes: it becomes an approval item and
+the director says so. A paused workforce or the emergency stop refuses the
+inline run and the task stays queued.
+
+Status is reported honestly: `completed` only when an agent message exists,
+`waiting` when the task is queued or out of free capacity, `awaiting_approval`
+when the owner must decide, plus `blocked`, `failed` and `cancelled`.
+
+A request addressed to `CEO,` is answered with a company-wide summary built
+from recorded tasks, approvals and activity. It does not invent department
+results and does not call a model.
+
 ## Durable execution
 
 A CEO command is parsed deterministically. Questions become conversation;

@@ -47,6 +47,8 @@ export type DirectorDefinition = {
   jobDescription: string;
   /** Internal tools this director may invoke. Nothing else is reachable. */
   tools: readonly string[];
+  /** Ready-made requests shown in the director's communication panel. */
+  suggestions: readonly string[];
   /** Performance measures reported from recorded executions. */
   measures: readonly string[];
 };
@@ -110,6 +112,12 @@ export const directors: readonly DirectorDefinition[] = [
     jobDescription:
       "Runs Zenvio marketing: strategy, organic growth, content, campaigns, market and prospect research, and acquisition reporting.",
     tools: ["growth_snapshot", "draft_document", "record_memory", "request_handoff"],
+    suggestions: [
+      "Draft a 4-week campaign plan for our next launch.",
+      "Write three social posts for this week.",
+      "Which acquisition experiments should we run next?",
+      "Summarise marketing performance for the last 30 days.",
+    ],
     measures: [
       "Objectives completed",
       "Deliverables produced",
@@ -127,6 +135,12 @@ export const directors: readonly DirectorDefinition[] = [
     jobDescription:
       "Runs daily operations, project coordination, customer-success processes, internal process improvement and cross-department follow-through.",
     tools: ["workload_report", "support_snapshot", "draft_document", "record_memory", "request_handoff"],
+    suggestions: [
+      "Review our outstanding tasks and flag what is stuck.",
+      "List the process gaps in our onboarding flow.",
+      "Draft an operating procedure for support handoffs.",
+      "Summarise this week's operational risks.",
+    ],
     measures: [
       "Task completion rate",
       "Blocked work cleared",
@@ -144,6 +158,12 @@ export const directors: readonly DirectorDefinition[] = [
     jobDescription:
       "Owns technical architecture, engineering planning, code and quality review, security review, infrastructure health and release readiness. Production changes require CEO approval.",
     tools: ["platform_health", "draft_document", "record_memory", "request_handoff"],
+    suggestions: [
+      "Review platform health and list the top three risks.",
+      "Prepare an implementation plan for the next release.",
+      "Analyse the latest reported bug and propose a fix plan.",
+      "Which technical tasks are blocked right now?",
+    ],
     measures: [
       "Reviews completed",
       "Failed executions",
@@ -161,6 +181,12 @@ export const directors: readonly DirectorDefinition[] = [
     jobDescription:
       "Owns revenue analysis, subscription analytics, expense visibility, forecasting and profitability reporting from connected financial records only.",
     tools: ["finance_snapshot", "draft_document", "record_memory", "request_handoff"],
+    suggestions: [
+      "Prepare a monthly expense and revenue summary.",
+      "Which spending trends should worry us?",
+      "Summarise subscription revenue from connected records.",
+      "Flag any budget concerns for this month.",
+    ],
     measures: [
       "Financial reports produced",
       "Reconciled revenue visibility",
@@ -178,6 +204,12 @@ export const directors: readonly DirectorDefinition[] = [
     jobDescription:
       "Runs legal operations and compliance: regulatory monitoring, policy review, privacy requests, accessibility evidence, vendor reviews and risk escalation. Not a licensed attorney and not a publisher of legal policy.",
     tools: ["compliance_snapshot", "draft_document", "record_memory", "request_handoff"],
+    suggestions: [
+      "Review our open compliance items.",
+      "Summarise the latest regulatory changes that affect us.",
+      "Which policies are overdue for review?",
+      "List our highest legal risks and owners.",
+    ],
     measures: [
       "Regulatory sources verified",
       "Open compliance risks",
@@ -331,8 +363,11 @@ export function director(slug: DepartmentSlug): DirectorDefinition {
   return found;
 }
 
-export function isToolForDepartment(tool: string, slug: DepartmentSlug): boolean {
-  const entry = (toolCatalog as Record<string, { department: DepartmentSlug | null }>)[
+export function suggestionsFor(slug: DepartmentSlug): string[] {
+  return [...director(slug).suggestions];
+}
+
+export function isToolForDepartment(tool: string, slug: DepartmentSlug): boolean {  const entry = (toolCatalog as Record<string, { department: DepartmentSlug | null }>)[
     tool
   ];
   if (!entry) return false;
