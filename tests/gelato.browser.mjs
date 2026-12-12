@@ -22,7 +22,7 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(base + "/sign-in");
   const email = `gelato-admin-${Date.now()}@example.com`;
-  const signup = await context.request.post(base + "/api/auth", { headers: { Origin: base }, data: { action: "sign-up", email, password: "An-isolated-password-123456789!", name: "Gelato Admin" } });
+  const signup = await context.request.post(base + "/api/auth", { headers: { Origin: base }, data: { action: "sign-up", acceptTerms: true, email, password: "An-isolated-password-123456789!", name: "Gelato Admin" } });
   assert.equal(signup.status(), 200, await signup.text());
   const user = (await pool.query('SELECT id FROM public."user" WHERE email=$1', [email])).rows[0].id;
   await pool.query('UPDATE public."user" SET "emailVerified"=true WHERE id=$1', [user]);
@@ -154,7 +154,7 @@ try {
   // ---------- Non-admin users cannot reach the console or other users' artwork ----------
   const member = await browser.newContext();
   const memberEmail = `member-${Date.now()}@example.com`;
-  await member.request.post(base + "/api/auth", { headers: { Origin: base }, data: { action: "sign-up", email: memberEmail, password: "An-isolated-password-123456789!", name: "Member" } });
+  await member.request.post(base + "/api/auth", { headers: { Origin: base }, data: { action: "sign-up", acceptTerms: true, email: memberEmail, password: "An-isolated-password-123456789!", name: "Member" } });
   assert.equal((await member.request.get(base + "/api/admin/gelato")).status(), 403);
   const asset = (await pool.query("SELECT id FROM private.brand_assets WHERE user_id=$1 LIMIT 1", [user])).rows[0].id;
   assert.equal((await member.request.get(`${base}/api/marketplace/studio/asset-image?id=${asset}`)).status(), 404);

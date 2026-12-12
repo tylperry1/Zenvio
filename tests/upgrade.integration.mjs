@@ -36,7 +36,7 @@ async function request(path, data, cookie) {
   };
 }
 const signup = (email, name) =>
-  request("/api/auth", { action: "sign-up", email, name, password });
+  request("/api/auth", { action: "sign-up", acceptTerms: true, email, name, password });
 const login = (email) =>
   request("/api/auth", { action: "sign-in", email, password });
 try {

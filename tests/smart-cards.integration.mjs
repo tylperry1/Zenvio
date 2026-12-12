@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { Pool } from "pg";
 import { chromium } from "playwright";
+import { grantFixturePlan } from "./support/fixtures.mjs";
 
 const origin = process.env.TEST_APP_URL;
 const database = process.env.TEST_DATABASE_URL;
@@ -32,7 +33,7 @@ async function request(path, input, cookie, requestOrigin = origin) {
   });
 }
 async function account(email) {
-  const result = await request("/api/auth", { action: "sign-up", name: "Card Fixture", email, password });
+  const result = await request("/api/auth", { action: "sign-up", acceptTerms: true, name: "Card Fixture", email, password });
   assert.equal(result.status, 200, await result.text());
   return result.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
 }
@@ -40,6 +41,9 @@ const profile = { action: "save-profile", slug, display_name: "Card Fixture", ph
 
 try {
   const owner = await account(ownerEmail);
+  // Identity analytics is a Professional surface; give the fixture a real
+  // active subscription row instead of bypassing the plan gate.
+  await grantFixturePlan(pool, ownerEmail);
   const other = await account(`smart-other-${nonce}@example.com`);
   for (const provider of ["apple", "google"]) {
     const endpoint = `/api/smart-profiles/wallet/${provider}?id=${crypto.randomUUID()}`;
